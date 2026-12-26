@@ -20,7 +20,7 @@ public abstract class ListCondition<T extends CITCondition> extends CITCondition
     /**
      * Regex pattern for any amount of whitespace.
      */
-    public static final Pattern PATTERN_WHITESPACE = Pattern.compile("\\p{Zs}+");
+    public static final Pattern PATTERN_WHITESPACE = Pattern.compile("[\\s\\p{Zs}]+");
 
     /**
      * Enum class type associated with this condition.
@@ -69,8 +69,9 @@ public abstract class ListCondition<T extends CITCondition> extends CITCondition
             conditions.add(condition);
         }
 
-        //noinspection unchecked
-        this.conditions = conditions.toArray((T[]) Array.newInstance(conditionType, 0));
+        @SuppressWarnings("unchecked")
+        T[] array = (T[]) Array.newInstance(conditionType, conditions.size());
+        this.conditions = conditions.toArray(array);
     }
 
     @Override

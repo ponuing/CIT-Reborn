@@ -27,7 +27,7 @@ public class ItemRendererMixin {
         if (!CONTAINER.active())
             return;
 
-        CITContext context = new CITContext(stack, world, entity);
+        CITContext context = new CITContext(stack, world, entity, mode);
         CIT<TypeItem> cit = CONTAINER.getCIT(context, seed);
         if (cit == null)
             return;

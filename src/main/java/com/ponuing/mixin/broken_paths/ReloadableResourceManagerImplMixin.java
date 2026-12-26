@@ -8,32 +8,32 @@ import net.minecraft.util.Unit;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import com.ponuing.CITReborn;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.ponuing.config.BrokenPaths;
 
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 
-import static com.ponuing.config.BrokenPaths.processingBrokenPaths;
-
-/**
- * Starts/Stops broken paths logic.
- * @see BrokenPaths
- * @see IdentifierMixin
- */
 @Mixin(ReloadableResourceManagerImpl.class)
 public class ReloadableResourceManagerImplMixin {
     @Shadow @Final private ResourceType type;
 
-    @Inject(method = "reload", at = @At("RETURN"))
-    public void CITReborn$brokenpaths$onReload(Executor prepareExecutor, Executor applyExecutor, CompletableFuture<Unit> initialStage, List<ResourcePack> packs, CallbackInfoReturnable<ResourceReload> cir) {
-        if (processingBrokenPaths = this.type == ResourceType.CLIENT_RESOURCES) {
-            CITReborn.LOG.error("[CITReborn] Caution! Broken paths is enabled!");
-            cir.getReturnValue().whenComplete().thenRun(() -> processingBrokenPaths = false);
+    @WrapMethod(method = "reload")
+    private ResourceReload CITReborn$onReload(Executor prepareExecutor, Executor applyExecutor,
+                                              CompletableFuture<Unit> initialStage, List<ResourcePack> packs,
+                                              Operation<ResourceReload> original) {
+        if (type != ResourceType.CLIENT_RESOURCES)
+            return original.call(prepareExecutor, applyExecutor, initialStage, packs);
+        BrokenPaths.beginReload();
+        try {
+            ResourceReload reload = original.call(prepareExecutor, applyExecutor, initialStage, packs);
+            reload.whenComplete().whenComplete((result, error) -> BrokenPaths.endReload());
+            return reload;
+        } catch (RuntimeException | Error failure) {
+            BrokenPaths.endReload();
+            throw failure;
         }
     }
 }

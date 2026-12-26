@@ -1,7 +1,6 @@
 package com.ponuing.cit.builtin.conditions;
 
 import net.minecraft.util.Identifier;
-import net.minecraft.util.InvalidIdentifierException;
 import com.ponuing.cit.CITCondition;
 import com.ponuing.cit.CITContext;
 import com.ponuing.cit.CITParsingException;
@@ -29,11 +28,9 @@ public abstract class IdentifierCondition extends CITCondition {
 
     @Override
     public void load(PropertyKey key, PropertyValue value, PropertyGroup properties) throws CITParsingException {
-        try {
-            this.value = Identifier.tryParse(value.value());
-        } catch (InvalidIdentifierException e) {
-            throw new CITParsingException(e.getMessage(), properties, value.position());
-        }
+        this.value = Identifier.tryParse(value.value());
+        if (this.value == null || this.value.getPath().isEmpty())
+            throw new CITParsingException("Invalid identifier \"" + value.value() + "\"", properties, value.position());
     }
 
     @Override

@@ -50,8 +50,14 @@ public class ConditionEnchantmentLevels extends ListCondition<ConditionEnchantme
 
         @Override
         public boolean test(CITContext context) {
+            if (enchantments == null) {
+                int total = 0;
+                for (int level : context.enchantments().values())
+                    total += level;
+                return !context.enchantments().isEmpty() && matches(total);
+            }
             for (Map.Entry<Identifier, Integer> entry : context.enchantments().entrySet())
-                if ((enchantments == null || enchantments.contains(entry.getKey())) && entry.getValue() != null && (range ? min <= entry.getValue() && entry.getValue() <= max : entry.getValue() == min))
+                if (enchantments.contains(entry.getKey()) && matches(entry.getValue()))
                     return true;
 
             return false;

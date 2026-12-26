@@ -51,13 +51,15 @@ public class CITRebornConfigScreenFactory {
 
         if (FabricLoader.getInstance().isModLoaded("citreborn-defaults")) {
             class CurrentScreen { boolean prevToggle = false; } final CurrentScreen currentScreen = new CurrentScreen();
-            category.addEntry(entryBuilder.startBooleanToggle(Text.translatable("config.citresewn-defaults.title"), false)
-                    .setTooltip(Text.translatable("config.citresewn-defaults.tooltip"))
+            category.addEntry(entryBuilder.startBooleanToggle(Text.translatable("config.citreborn-defaults.title"), false)
+                    .setTooltip(Text.translatable("config.citreborn-defaults.tooltip"))
 
                     .setYesNoTextSupplier((b) -> {
                         if (b != currentScreen.prevToggle) {
-                            //noinspection unchecked
-                            MinecraftClient.getInstance().setScreen((Screen) FabricLoader.getInstance().getEntrypoints(DEFAULTS_CONFIG_ENTRYPOINT, Function.class).stream().findAny().orElseThrow().apply(create(parent)));
+                            @SuppressWarnings("unchecked")
+                            Function<Screen, Screen> factory = FabricLoader.getInstance()
+                                    .getEntrypoints(DEFAULTS_CONFIG_ENTRYPOINT, Function.class).stream().findFirst().orElseThrow();
+                            MinecraftClient.getInstance().setScreen(factory.apply(create(parent)));
 
                             currentScreen.prevToggle = b;
                         }
@@ -85,7 +87,7 @@ public class CITRebornConfigScreenFactory {
                 .setDefaultValue(defaultConfig.cache_ms / 50)
                 .setTextGetter(ticks -> {
                     if (ticks <= 1)
-                        return Text.translatable("config.citresewn.cache_ms.ticks." + ticks).formatted(Formatting.AQUA);
+                        return Text.translatable("config.citreborn.cache_ms.ticks." + ticks).formatted(Formatting.AQUA);
 
                     Formatting color = Formatting.DARK_RED;
 

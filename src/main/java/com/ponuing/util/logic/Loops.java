@@ -18,7 +18,7 @@ public class Loops {
     public static <T> Map<T, Float> statelessFadingLoop(List<Map.Entry<T, Float>> items, float fade, int ticks, int tpu) {
         Map<T, Float> itemValues = new HashMap<>();
 
-        if (items == null || items.size() == 0)
+        if (items == null || items.isEmpty())
             return itemValues;
 
         if (items.size() == 1) {
@@ -32,6 +32,10 @@ public class Loops {
             totalUnitsInLoop += item.getValue() + fade;
         }
 
+        if (totalUnitsInLoop <= 0 || !Float.isFinite(totalUnitsInLoop) || tpu <= 0) {
+            itemValues.put(items.getFirst().getKey(), 1f);
+            return itemValues;
+        }
         float unitInLoop = (ticks % (tpu * totalUnitsInLoop)) / tpu;
 
         for (int i = 0; i < items.size(); i++) {

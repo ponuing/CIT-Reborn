@@ -6,14 +6,11 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "AtlasLoaderMixin",
-    "AtlasPreparationMixin",
+    "ItemStackMixin",
     "ChatScreenMixin",
-    "ModelLoaderMixin",
-    "ResourceFinderMixin",
-    "broken_paths.AbstractFileResourcePackMixin",
+    "broken_paths.DirectoryResourcePackMixin",
     "broken_paths.IdentifierMixin",
-    "broken_paths.ReloadableResourceManagerImplMixin",
-    "broken_paths.ResourcePackCompatibilityMixin"
+    "broken_paths.ReloadableResourceManagerImplMixin"
   ],
   "injectors": {
     "defaultRequire": 1

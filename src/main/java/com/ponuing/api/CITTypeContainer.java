@@ -5,8 +5,13 @@ import com.ponuing.cit.CIT;
 import com.ponuing.cit.CITType;
 import com.ponuing.cit.CITRegistry;
 import com.ponuing.config.CITRebornConfig;
+import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
+import net.minecraft.resource.ResourceManager;
+import net.minecraft.util.Identifier;
 
 import java.util.List;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -48,16 +53,19 @@ public abstract class CITTypeContainer<T extends CITType> implements CITDisposab
         this.id = id;
     }
 
-    /**
-     * Loads and keeps a copy of loaded CITs of this container's type.
-     * @param parsedCITs all loaded CITs of this container's type ordered by weight>path
-     */
+    /** Load rules sorted by weight, then path. */
     protected abstract void load(List<CIT<T>> parsedCITs);
 
-    /**
-     * Loads and keeps a copy of loaded CITs of this container's type.
-     * @param parsedCITs all loaded CITs of this container's type ordered by weight>path
-     */
+    /** Collect rules encoded by filenames rather than .properties files. */
+    public void collectImplicitCITs(ResourceManager resources, Consumer<CIT<T>> register) { }
+
+    /** Register (sprite ID, PNG path) pairs outside the standard atlas folders. */
+    public void collectItemSprites(ResourceManager resources, BiConsumer<Identifier, Identifier> register) { }
+
+    /** Register models before vanilla resolves dependencies. */
+    public void loadModels(ResourceManager resources, ModelLoadingPlugin.Context models) { }
+
+    /** Pass the registry's untyped list to {@link #load(List)}. */
     @SuppressWarnings("unchecked")
     public final void loadUntyped(List<?> parsedCITs) {
         if (!parsedCITs.isEmpty())

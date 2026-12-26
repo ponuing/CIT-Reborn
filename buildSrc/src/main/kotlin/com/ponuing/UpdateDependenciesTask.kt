@@ -11,6 +11,7 @@ import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.TaskAction
 import java.io.File
+import java.net.URI
 import java.net.URL
 
 /**
@@ -68,14 +69,14 @@ abstract class UpdateDependenciesTask : DefaultTask() {
         val url =
             "${modrinthEndpoint.get()}project/$slug/version?loaders=[\"${loader.get()}\"]&game_versions=[\"${mcVersion.get()}\"]"
                 .replace("\"", "%22")
-        val response = getRequest(URL(url))
+        val response = getRequest(URI.create(url).toURL())
         val json = Json.parseToJsonElement(response).jsonArray
         if (json.size == 0) return null
         return json[0].jsonObject["version_number"]?.jsonPrimitive?.content
     }
 
     private fun stripLoaderSuffix(versionStr: String): String {
-        val regex = Regex("^(?<actualVersion>.+).${loader.get()}$")
+        val regex = Regex("^(?<actualVersion>.+)[.+_-]${Regex.escape(loader.get())}$")
         val match = regex.matchEntire(versionStr) ?: return versionStr
         return match.groups["actualVersion"]!!.value
     }
@@ -115,7 +116,7 @@ abstract class UpdateDependenciesTask : DefaultTask() {
                             val processed = if (stripLoaderSuffix.get()) stripLoaderSuffix(version) else version
                             if (match.groups["existing"]!!.value != processed) {
                                 println(".....updating")
-                                output.add(line.replaceFirst(match.groups["existing"]!!.value, processed))
+                                output.add(line.substringBefore('=') + "=" + processed)
                                 updateCount++
                             } else {
                                 println()

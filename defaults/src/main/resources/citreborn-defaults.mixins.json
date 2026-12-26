@@ -4,24 +4,22 @@
   "package": "com.ponuing.defaults.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "common.ModelLoaderMixin",
-    "types.armor.ArmorFeatureRendererMixin",
-    "types.armor.EquipmentModelLayerMixin",
+    "types.armor.EquipmentRendererMixin",
     "types.armor.ItemStackMixin",
     "types.elytra.ElytraFeatureRendererMixin",
     "types.elytra.ItemStackMixin",
-    "types.enchantment.ElytraFeatureRendererMixin",
+    "types.enchantment.EquipmentRendererMixin",
+    "types.enchantment.ItemModelManagerMixin",
+    "types.enchantment.ItemRenderStateMixin",
     "types.enchantment.ItemRendererMixin",
     "types.enchantment.ItemStackMixin",
     "types.enchantment.MinecraftClientMixin",
     "types.enchantment.RenderPhaseAccessor",
-    "types.item.BakedModelManagerMixin",
+    "types.item.BasicItemModelMixin",
     "types.item.BasicItemModelInvoker",
     "types.item.ItemRendererMixin",
-    "types.item.ItemStackMixin",
-    "types.item.JsonUnbakedModelAccessor",
-    "types.item.ModelBakerAccessor",
-    "types.item.ModelLoaderMixin"
+    "types.item.SpecialItemModelMixin",
+    "types.item.ItemStackMixin"
   ],
   "injectors": {
     "defaultRequire": 1

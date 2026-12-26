@@ -27,6 +27,7 @@ public abstract class IntegerCondition extends CITCondition {
      * Whether the parsed value is a range/percentage.
      */
     protected boolean range = false, percentage = false;
+    private int[] intervals;
 
     protected IntegerCondition(boolean supportsRanges, boolean supportsNegatives, boolean supportsPercentages) {
         this.supportsRanges = supportsRanges;
@@ -58,6 +59,20 @@ public abstract class IntegerCondition extends CITCondition {
         if (supportsPercentages && (percentage = strValue.contains("%")))
             strValue = strValue.replace("%", "");
 
+        String[] parts = supportsRanges ? ListCondition.PATTERN_WHITESPACE.split(strValue.trim()) : new String[]{strValue};
+        if (parts.length == 1) {
+            parseInterval(parts[0], value, properties);
+            return;
+        }
+        intervals = new int[parts.length * 2];
+        for (int i = 0; i < parts.length; i++) {
+            parseInterval(parts[i], value, properties);
+            intervals[2 * i] = min;
+            intervals[2 * i + 1] = range ? max : min;
+        }
+    }
+
+    private void parseInterval(String strValue, PropertyValue value, PropertyGroup properties) throws CITParsingException {
         try {
             if (range = supportsRanges) {
                 if (supportsNegatives) {
@@ -148,11 +163,21 @@ public abstract class IntegerCondition extends CITCondition {
     @Override
     public boolean test(CITContext context) {
         int value = getValue(context);
-
         if (percentage) {
-            double percentValue = 100d * (double) value / (double) getPercentageTotalValue(context);
-            return range ? min <= percentValue && percentValue <= max : percentValue == (double) min;
-        } else
+            int total = getPercentageTotalValue(context);
+            if (total <= 0)
+                return false;
+            value = (int) (100L * value / total);
+        }
+        return matches(value);
+    }
+
+    protected boolean matches(int value) {
+        if (intervals == null)
             return range ? min <= value && value <= max : value == min;
+        for (int i = 0; i < intervals.length; i += 2)
+            if (intervals[i] <= value && value <= intervals[i + 1])
+                return true;
+        return false;
     }
 }

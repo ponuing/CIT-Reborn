@@ -3,6 +3,7 @@
 /.idea/
 /.gradle/
 /buildSrc/.gradle/
+/buildSrc/.kotlin/
 /buildSrc/build/
 /defaults/build/
 /defaults/.gradle/

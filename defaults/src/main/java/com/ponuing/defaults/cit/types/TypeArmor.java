@@ -5,7 +5,6 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.item.ArmorItem;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
 import net.minecraft.resource.ResourceManager;
 import net.minecraft.util.Identifier;
 import net.minecraft.client.render.entity.equipment.EquipmentModel;
@@ -21,8 +20,6 @@ import java.util.function.BiFunction;
 
 public class TypeArmor extends CITType {
     public static final Container CONTAINER = new Container();
-
-    private static final ThreadLocal<Map<String, Identifier>> ACTIVE_TEXTURES = new ThreadLocal<>();
 
     public final Map<String, Identifier> textures = new HashMap<>();
 
@@ -42,28 +39,24 @@ public class TypeArmor extends CITType {
                     else
                         throw new CITParsingException("This type only accepts armor items for the items condition", properties, -1);
 
-        if (!itemsConditionPresent)
-            try {
-                Identifier propertiesName = Identifier.tryParse(properties.stripName());
-                if (!Registries.ITEM.containsId(propertiesName))
-                    throw new Exception();
-                Item item = Registries.ITEM.get(propertiesName);
-                if (!(item instanceof ArmorItem))
-                    throw new Exception();
-                conditions.add(new ConditionItems(item));
-            } catch (Exception ignored) {
+        if (!itemsConditionPresent) {
+            Item item = ConditionItems.resolveItem(Identifier.tryParse(properties.stripName()));
+            if (!(item instanceof ArmorItem))
                 throw new CITParsingException("Not targeting any item type", properties, -1);
-            }
+            conditions.add(new ConditionItems(item));
+        }
 
         for (PropertyValue propertyValue : properties.get("citresewn", "texture")) {
             Identifier identifier = resolveAsset(properties.identifier, propertyValue, "textures", ".png", resourceManager);
-            if (identifier == null)
-                throw new CITParsingException("Could not resolve texture", properties, propertyValue.position());
+            if (identifier == null) {
+                warn("Skipping missing armor texture " + propertyValue.value(), propertyValue, properties);
+                continue;
+            }
 
             textures.put(propertyValue.keyMetadata(), identifier);
         }
-        if (textures.size() == 0)
-            throw new CITParsingException("Texture not specified", properties, -1);
+        if (textures.isEmpty())
+            throw new CITParsingException("No usable armor textures", properties, -1);
     }
 
     public static class Container extends CITTypeContainer<TypeArmor> {
@@ -125,45 +118,19 @@ public class TypeArmor extends CITType {
         CITCache.Single<TypeArmor> CITReborn$getCacheTypeArmor();
     }
 
-    public static void pushActiveTextures(Map<String, Identifier> textures) {
-        ACTIVE_TEXTURES.set(textures);
-    }
-
-    public static void clearActiveTextures() {
-        ACTIVE_TEXTURES.remove();
-    }
-
-    public static Identifier resolveActiveTexture(EquipmentModel.LayerType layerType, Identifier layerTextureId) {
-        Map<String, Identifier> textures = ACTIVE_TEXTURES.get();
-        if (textures == null || textures.isEmpty())
+    public Identifier resolveTexture(EquipmentModel.LayerType layerType, Identifier layerTextureId) {
+        if (layerType != EquipmentModel.LayerType.HUMANOID && layerType != EquipmentModel.LayerType.HUMANOID_LEGGINGS)
             return null;
 
-        boolean legs = layerType == EquipmentModel.LayerType.HUMANOID_LEGGINGS;
-        boolean overlay = layerTextureId != null && layerTextureId.getPath().endsWith("_overlay");
-        String textureName = layerTextureId == null ? null : layerTextureId.getPath();
-        if (textureName != null && textureName.contains("/"))
-            textureName = textureName.substring(textureName.lastIndexOf('/') + 1);
-        if (textureName != null && overlay && textureName.endsWith("_overlay"))
-            textureName = textureName.substring(0, textureName.length() - "_overlay".length());
-
-        String layerSuffix = legs ? "layer_2" : "layer_1";
-        String overlaySuffix = overlay ? "_overlay" : "";
-
-        List<String> candidates = new ArrayList<>();
-        if (textureName != null && !textureName.isBlank())
-            candidates.add(textureName + "_" + layerSuffix + overlaySuffix);
-        candidates.add(layerSuffix + overlaySuffix);
-        if (textureName != null && !textureName.isBlank())
-            candidates.add(textureName + "_" + layerSuffix);
-        candidates.add(legs ? "2" : "1");
-        candidates.add("layer" + (legs ? "2" : "1") + overlaySuffix);
-
-        for (String key : candidates) {
-            Identifier identifier = textures.get(key);
-            if (identifier != null)
-                return identifier;
-        }
-
-        return textures.get(null);
+        String path = layerTextureId.getPath();
+        String material = path.substring(path.lastIndexOf('/') + 1);
+        String overlay = material.endsWith("_overlay") ? "_overlay" : "";
+        material = material.substring(0, material.length() - overlay.length());
+        String suffix = (layerType == EquipmentModel.LayerType.HUMANOID_LEGGINGS ? "2" : "1") + overlay;
+        Identifier texture = textures.get(material + "_layer_" + suffix);
+        if (texture == null) texture = textures.get("layer_" + suffix);
+        if (texture == null) texture = textures.get(suffix);
+        if (texture == null) texture = textures.get("layer" + suffix);
+        return texture != null ? texture : textures.get(null);
     }
 }

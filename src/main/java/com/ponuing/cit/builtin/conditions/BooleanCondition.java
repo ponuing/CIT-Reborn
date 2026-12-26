@@ -27,9 +27,9 @@ public abstract class BooleanCondition extends CITCondition {
 
     @Override
     public void load(PropertyKey key, PropertyValue value, PropertyGroup properties) throws CITParsingException {
-        if (value.value().equalsIgnoreCase("true"))
+        if (value.value().equalsIgnoreCase("true") || value.value().equals("1"))
             this.value = true;
-        else if (value.value().equalsIgnoreCase("false"))
+        else if (value.value().equalsIgnoreCase("false") || value.value().equals("0"))
             this.value = false;
         else
             throw new CITParsingException("Not a boolean", properties, value.position());

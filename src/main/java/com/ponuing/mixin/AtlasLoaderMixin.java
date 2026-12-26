@@ -14,6 +14,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import com.ponuing.pack.PackParser;
+import com.ponuing.cit.CITRegistry;
+import com.ponuing.config.CITRebornConfig;
 
 import java.util.List;
 import java.util.Map;
@@ -24,7 +26,7 @@ public class AtlasLoaderMixin {
 
     @Inject(method = "of", at = @At("RETURN"), cancellable = true)
     private static void CITReborn$atlasSource(ResourceManager resourceManager, Identifier id, CallbackInfoReturnable<AtlasLoader> cir) {
-        if (id.getPath().equals("blocks") && id.getNamespace().equals("minecraft")) {
+        if (CITRebornConfig.INSTANCE.enabled && id.getPath().equals("blocks") && id.getNamespace().equals("minecraft")) {
             ((AtlasLoaderMixin) (Object) cir.getReturnValue()).sources.add(new AtlasSource() {
                 @Override
                 public void load(ResourceManager resourceManager, SpriteRegions regions) {
@@ -33,6 +35,10 @@ public class AtlasLoaderMixin {
                         for (Map.Entry<Identifier, Resource> entry : resourceFinder.findResources(resourceManager).entrySet())
                             regions.add(resourceFinder.toResourceId(entry.getKey()).withPrefixedPath(root + "/cit/"), entry.getValue());
                     }
+                    for (var container : CITRegistry.TYPES.values())
+                        if (container.active())
+                            container.collectItemSprites(resourceManager, (sprite, file) ->
+                                    resourceManager.getResource(file).ifPresent(resource -> regions.add(sprite, resource)));
                 }
 
                 @Override

@@ -14,10 +14,36 @@ import java.util.function.Function;
  * @see MultiList
  */
 public abstract class CITCache<T extends CITType> {
-    /**
-     * Cache refresh staggering offset
-     */
-    private static byte offset = 0;
+    private static volatile long generation;
+    private long cachedGeneration;
+    private int stackRevision;
+    private int worldId;
+    private boolean offHand;
+
+    public interface StackRevision {
+        int CITReborn$getRevision();
+    }
+
+    static void invalidateAll() {
+        generation++;
+    }
+
+    protected boolean needsRefresh(CITContext context, boolean empty) {
+        long now = System.currentTimeMillis();
+        int currentWorld = System.identityHashCode(context.world);
+        int revision = context.revision();
+        boolean currentHand = context.offHand;
+        if (!empty && cachedGeneration == generation && stackRevision == revision
+                && worldId == currentWorld && offHand == currentHand
+                && now >= lastCachedStamp && now - lastCachedStamp < CITRebornConfig.INSTANCE.cache_ms)
+            return false;
+        cachedGeneration = generation;
+        stackRevision = revision;
+        worldId = currentWorld;
+        offHand = currentHand;
+        lastCachedStamp = now;
+        return true;
+    }
 
     /**
      * The last time in epoch milliseconds that this cache invalidated its stored CIT.
@@ -50,12 +76,8 @@ public abstract class CITCache<T extends CITType> {
          * @return reference to the CIT or reference to null if no CIT applied
          */
         public WeakReference<CIT<T>> get(CITContext context) {
-            if (this.cit == null)
-                this.lastCachedStamp = System.currentTimeMillis() + CITRebornConfig.INSTANCE.cache_ms + (offset += 4);
-
-            if (this.cit == null || System.currentTimeMillis() - this.lastCachedStamp >= CITRebornConfig.INSTANCE.cache_ms) {
+            if (needsRefresh(context, cit == null)) {
                 this.cit = new WeakReference<>(this.realtime.apply(context));
-                this.lastCachedStamp = System.currentTimeMillis();
             }
 
             return this.cit;
@@ -88,14 +110,10 @@ public abstract class CITCache<T extends CITType> {
          * @return list of references to CITs or empty list no CIT applied
          */
         public List<WeakReference<CIT<T>>> get(CITContext context) {
-            if (this.cit == null)
-                this.lastCachedStamp = System.currentTimeMillis() + CITRebornConfig.INSTANCE.cache_ms + (offset += 4);
-
-            if (this.cit == null || System.currentTimeMillis() - this.lastCachedStamp >= CITRebornConfig.INSTANCE.cache_ms) {
+            if (needsRefresh(context, cit == null)) {
                 this.cit = new ArrayList<>();
                 for (CIT<T> realtimeCIT : this.realtime.apply(context))
                     this.cit.add(new WeakReference<>(realtimeCIT));
-                this.lastCachedStamp = System.currentTimeMillis();
             }
 
             return cit;

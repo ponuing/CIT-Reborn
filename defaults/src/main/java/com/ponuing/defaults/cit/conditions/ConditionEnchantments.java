@@ -7,6 +7,7 @@ import com.ponuing.cit.CITContext;
 import com.ponuing.cit.builtin.conditions.IdentifierCondition;
 import com.ponuing.cit.builtin.conditions.ListCondition;
 import com.ponuing.cit.CITParsingException;
+import com.ponuing.defaults.compat.LegacyNbtUtils;
 import com.ponuing.pack.format.PropertyGroup;
 import com.ponuing.pack.format.PropertyKey;
 import com.ponuing.pack.format.PropertyValue;
@@ -36,6 +37,15 @@ public class ConditionEnchantments extends ListCondition<ConditionEnchantments.E
     }
 
     protected static class EnchantmentCondition extends IdentifierCondition {
+        @Override
+        public void load(PropertyKey key, PropertyValue value, PropertyGroup properties) throws CITParsingException {
+            super.load(key, value, properties);
+            if (this.value.equals(LegacyNbtUtils.SWEEPING))
+                this.value = LegacyNbtUtils.SWEEPING_EDGE;
+            LegacyNbtUtils.parseIntFlexible(value.value()).map(LegacyNbtUtils.LEGACY_ENCHANTMENT_IDS::get)
+                    .ifPresent(id -> this.value = id);
+        }
+
         @Override
         public boolean test(CITContext context) {
             return context.enchantments().containsKey(this.value);

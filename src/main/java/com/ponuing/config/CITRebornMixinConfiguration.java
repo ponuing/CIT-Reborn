@@ -31,9 +31,7 @@ public class CITRebornMixinConfiguration implements IMixinConfigPlugin {
 
     @Override
     public void onLoad(String mixinPackage) {
-        CITRebornConfig launchConfig = CITRebornConfig.read();
-
-        this.broken_paths = launchConfig.broken_paths;
+        this.broken_paths = CITRebornConfig.INSTANCE.broken_paths;
 
         for (ModContainer mod : FabricLoader.getInstance().getAllMods())
             mods.add(mod.getMetadata().getId().replace('-', '_'));

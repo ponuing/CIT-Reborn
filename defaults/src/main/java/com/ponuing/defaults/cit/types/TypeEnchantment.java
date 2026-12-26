@@ -35,6 +35,8 @@ public class TypeEnchantment extends CITType {
     public Set<PropertyKey> typeProperties() {
         return Set.of(
                 PropertyKey.of("texture"),
+                PropertyKey.of("tile"),
+                PropertyKey.of("tiles"),
                 PropertyKey.of("layer"),
                 PropertyKey.of("speed"),
                 PropertyKey.of("rotation"),
@@ -61,7 +63,7 @@ public class TypeEnchantment extends CITType {
     @Override
     public void load(List<CITCondition> conditions, PropertyGroup properties, ResourceManager resourceManager) throws CITParsingException {
         PropertyValue textureProp = properties.getLastWithoutMetadata("citresewn", "texture");
-        this.texture = resolveAsset(properties.identifier, textureProp, "textures", ".png", resourceManager);
+        this.texture = resolveTexture(properties, resourceManager);
         if (this.texture == null)
             throw textureProp == null ? new CITParsingException("No texture specified", properties, -1) : new CITParsingException("Could not resolve texture", properties, textureProp.position());
 
@@ -72,16 +74,16 @@ public class TypeEnchantment extends CITType {
             throw new CITParsingException("Could not parse integer", properties, layerProp.position(), e);
         }
 
-        this.speed = parseFloatOrDefault(0f, "speed", properties);
-        this.rotation = parseFloatOrDefault(0f, "rotation", properties);
-        this.duration = Math.max(0f, parseFloatOrDefault(0f, "duration", properties));
-        this.r = Math.max(0f, parseFloatOrDefault(1f, "r", properties));
-        this.g = Math.max(0f, parseFloatOrDefault(1f, "g", properties));
-        this.b = Math.max(0f, parseFloatOrDefault(1f, "b", properties));
-        this.a = Math.max(0f, parseFloatOrDefault(1f, "a", properties));
+        this.speed = readFloat(0f, "speed", properties);
+        this.rotation = (float) Math.toRadians(readFloat(0f, "rotation", properties));
+        this.duration = Math.max(0f, readFloat(1f, "duration", properties));
+        this.r = Math.max(0f, readFloat(1f, "r", properties));
+        this.g = Math.max(0f, readFloat(1f, "g", properties));
+        this.b = Math.max(0f, readFloat(1f, "b", properties));
+        this.a = Math.max(0f, readFloat(1f, "a", properties));
 
-        this.useGlint = Boolean.parseBoolean(properties.getLastWithoutMetadataOrDefault("false", "citresewn", "useGlint").value());
-        this.blur = Boolean.parseBoolean(properties.getLastWithoutMetadataOrDefault("true", "citresewn", "blur").value());
+        this.useGlint = readBoolean(false, "useGlint", properties);
+        this.blur = readBoolean(true, "blur", properties);
 
         PropertyValue blendProp = properties.getLastWithoutMetadataOrDefault("add", "citresewn", "blend");
         try {
@@ -92,19 +94,31 @@ public class TypeEnchantment extends CITType {
 
         for (CITCondition condition : conditions)
             if (condition instanceof ConditionEnchantments enchantments) {
-                if (enchantmentChecks == null && enchantments.getEnchantments().length > 0)
-                    enchantmentChecks = new HashSet<>();
+                if (enchantmentChecks == null)
+                    enchantmentChecks = new LinkedHashSet<>();
 
                 enchantmentChecks.addAll(Arrays.asList(enchantments.getEnchantments()));
             }
     }
 
-    private float parseFloatOrDefault(float defaultValue, String propertyName, PropertyGroup properties) throws CITParsingException {
+    private static boolean readBoolean(boolean defaultValue, String name, PropertyGroup properties) throws CITParsingException {
+        var property = properties.getLastWithoutMetadata("citresewn", name);
+        if (property == null)
+            return defaultValue;
+        if (!"true".equalsIgnoreCase(property.value()) && !"false".equalsIgnoreCase(property.value()))
+            throw new CITParsingException("Could not parse boolean", properties, property.position());
+        return Boolean.parseBoolean(property.value());
+    }
+
+    private float readFloat(float defaultValue, String propertyName, PropertyGroup properties) throws CITParsingException {
         PropertyValue property = properties.getLastWithoutMetadata("citresewn", propertyName);
         if (property == null)
             return defaultValue;
         try {
-            return Float.parseFloat(property.value());
+            float parsed = Float.parseFloat(property.value());
+            if (!Float.isFinite(parsed))
+                throw new NumberFormatException("Expected a finite value");
+            return parsed;
         } catch (Exception e) {
             throw new CITParsingException("Could not parse float", properties, property.position(), e);
         }
@@ -130,41 +144,47 @@ public class TypeEnchantment extends CITType {
         public void load(List<CIT<TypeEnchantment>> parsedCITs) {
             loaded.addAll(parsedCITs);
 
-            Map<Integer, List<CIT<TypeEnchantment>>> layers = new HashMap<>();
+            Map<Integer, List<CIT<TypeEnchantment>>> layers = new TreeMap<>();
             for (CIT<TypeEnchantment> cit : loaded)
                 layers.computeIfAbsent(cit.type.layer, i -> new ArrayList<>()).add(cit);
             synchronized (loadedLayered) {
                 loadedLayered.clear();
-                layers.entrySet().stream()
-                        .sorted(Map.Entry.comparingByKey())
-                        .forEachOrdered(layer -> loadedLayered.add(layer.getValue()));
+                loadedLayered.addAll(layers.values());
             }
 
-            for (CIT<TypeEnchantment> cit : loaded)
-                for (GlintRenderLayer glintLayer : GlintRenderLayer.values()) {
-                    RenderLayer renderLayer = glintLayer.build(cit.type, cit.propertiesIdentifier);
-
-                    cit.type.renderLayers.put(glintLayer, renderLayer);
-                    MinecraftClient.getInstance().getBufferBuilders().getEntityVertexConsumers().layerBuffers.put(renderLayer, new BufferAllocator(renderLayer.getExpectedBufferSize()));
-                }
+            // Buffer order sets draw order. Weight breaks ties within a layer.
+            var buffers = MinecraftClient.getInstance().getBufferBuilders().getEntityVertexConsumers().layerBuffers;
+            for (var layer : layers.values())
+                for (CIT<TypeEnchantment> cit : layer)
+                    for (GlintRenderLayer glintLayer : GlintRenderLayer.values()) {
+                        RenderLayer renderLayer = glintLayer.build(cit.type, cit.propertiesIdentifier);
+                        cit.type.renderLayers.put(glintLayer, renderLayer);
+                        buffers.put(renderLayer, new BufferAllocator(renderLayer.getExpectedBufferSize()));
+                    }
         }
 
         @Override
         public void globalProperty(String key, PropertyValue value) throws Exception {
             switch (key) {
                 case "useGlint" -> {
-                    globalUseGlint = value == null ? true : Boolean.parseBoolean(value.value());
-                    if (!globalUseGlint && !"false".equalsIgnoreCase(value.value()))
+                    if (value != null && !"true".equalsIgnoreCase(value.value()) && !"false".equalsIgnoreCase(value.value()))
                         throw new Exception("Could not parse boolean");
+                    globalUseGlint = value == null || Boolean.parseBoolean(value.value());
                 }
                 case "cap" -> {
-                    globalCap = value == null ? Integer.MAX_VALUE : Integer.parseInt(value.value());
+                    int cap = value == null ? Integer.MAX_VALUE : Integer.parseInt(value.value());
+                    if (cap <= 0)
+                        throw new IllegalArgumentException("Expected a positive layer cap");
+                    globalCap = cap;
                 }
                 case "method" -> {
                     globalMergeMethod = value == null ? MergeMethodIntensity.MergeMethod.AVERAGE : MergeMethodIntensity.MergeMethod.parse(value.value());
                 }
                 case "fade" -> {
-                    globalFade = value == null ? 0.5f : Float.parseFloat(value.value());
+                    float fade = value == null ? 0.5f : Float.parseFloat(value.value());
+                    if (!Float.isFinite(fade) || fade < 0)
+                        throw new IllegalArgumentException("Expected a non-negative fade");
+                    globalFade = fade;
                 }
             }
         }
@@ -175,8 +195,11 @@ public class TypeEnchantment extends CITType {
             apply = false;
 
             for (CIT<TypeEnchantment> cit : loaded)
-                for (RenderLayer renderLayer : cit.type.renderLayers.values())
-                    MinecraftClient.getInstance().getBufferBuilders().getEntityVertexConsumers().layerBuffers.remove(renderLayer);
+                for (RenderLayer renderLayer : cit.type.renderLayers.values()) {
+                    BufferAllocator buffer = MinecraftClient.getInstance().getBufferBuilders().getEntityVertexConsumers().layerBuffers.remove(renderLayer);
+                    if (buffer != null)
+                        buffer.close();
+                }
 
             loaded.clear();
             synchronized (loadedLayered) {
@@ -197,6 +220,24 @@ public class TypeEnchantment extends CITType {
             return !globalUseGlint || (apply && !defaultGlint);
         }
 
+        /** Restore the outer glint after nested draws. */
+        public void withContext(CITContext context, Runnable draw) {
+            if (!active()) {
+                draw.run();
+                return;
+            }
+            var previous = appliedContext;
+            boolean previousApply = apply, previousGlint = defaultGlint;
+            try {
+                setContext(context).apply();
+                draw.run();
+            } finally {
+                appliedContext = previous;
+                apply = previousApply;
+                defaultGlint = previousGlint;
+            }
+        }
+
         public Container setContext(CITContext context) {
             apply = false;
             defaultGlint = false;
@@ -211,16 +252,16 @@ public class TypeEnchantment extends CITType {
                 for (WeakReference<CIT<TypeEnchantment>> citRef : cits)
                     if (citRef != null) {
                         CIT<TypeEnchantment> cit = citRef.get();
-                        if (appliedContext != null && cit != null) {
+                        if (cit != null) {
                             appliedContext.add(cit);
                             if (cit.type.useGlint)
                                 defaultGlint = true;
                         }
                     }
             
-            if (appliedContext != null && appliedContext.isEmpty())
+            if (appliedContext.isEmpty())
                 appliedContext = null;
-            else if(appliedContext != null) 
+            else
                 globalMergeMethod.applyMethod(appliedContext, context);
 
             return this;
@@ -236,6 +277,9 @@ public class TypeEnchantment extends CITType {
                             break;
                         }
 
+                if (cits.size() > globalCap && (globalMergeMethod == MergeMethodIntensity.MergeMethod.AVERAGE
+                        || globalMergeMethod == MergeMethodIntensity.MergeMethod.LAYERED))
+                    cits.subList(0, cits.size() - globalCap).clear();
                 return cits;
             }
         }
@@ -329,10 +373,10 @@ public class TypeEnchantment extends CITType {
         }
 
         public VertexConsumer tryApply(VertexConsumer base, RenderLayer baseLayer, VertexConsumerProvider provider) {
-            if (!CONTAINER.apply || CONTAINER.appliedContext == null || CONTAINER.appliedContext.size() == 0)
+            if (!CONTAINER.apply || CONTAINER.appliedContext == null || CONTAINER.appliedContext.isEmpty())
                 return null;
 
-            VertexConsumer[] layers = new VertexConsumer[Math.min(CONTAINER.appliedContext.size(), CONTAINER.globalCap)];
+            VertexConsumer[] layers = new VertexConsumer[CONTAINER.appliedContext.size()];
 
             for (int i = 0; i < layers.length; i++)
                 layers[i] = provider.getBuffer(CONTAINER.appliedContext.get(i).type.renderLayers.get(GlintRenderLayer.this));
@@ -460,7 +504,7 @@ public class TypeEnchantment extends CITType {
             try { //check named blending function
                 return Named.valueOf(blendString.toUpperCase(Locale.ENGLISH)).blend;
             } catch (IllegalArgumentException ignored) { // create custom blending function
-                String[] split = blendString.split("\\p{Zs}+");
+                String[] split = blendString.strip().split("[\\s\\p{Zs}]+");
                 int src, dst, srcAlpha, dstAlpha;
                 if (split.length == 2) {
                     src = parseGLConstant(split[0]);
@@ -514,5 +558,9 @@ public class TypeEnchantment extends CITType {
 
     public interface CITCacheEnchantment {
         CITCache.MultiList<TypeEnchantment> CITReborn$getCacheTypeEnchantment();
+    }
+
+    public interface RenderState {
+        void CITReborn$setGlintContext(CITContext context);
     }
 }

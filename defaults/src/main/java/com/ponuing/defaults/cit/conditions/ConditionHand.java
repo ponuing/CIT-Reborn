@@ -1,6 +1,5 @@
 package com.ponuing.defaults.cit.conditions;
 
-import net.minecraft.util.Hand;
 import com.ponuing.api.CITConditionContainer;
 import com.ponuing.cit.CITContext;
 import com.ponuing.cit.builtin.conditions.EnumCondition;
@@ -15,7 +14,7 @@ public class ConditionHand extends EnumCondition<ConditionHand.Hand> {
 
     @Override
     protected Hand getValue(CITContext context) {
-        return context.entity != null && context.entity.getOffHandStack() == context.stack ? Hand.OFFHAND : Hand.MAINHAND;
+        return context.offHand ? Hand.OFFHAND : Hand.MAINHAND;
     }
 
     @Override

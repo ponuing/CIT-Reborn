@@ -9,14 +9,12 @@ import com.ponuing.cit.builtin.conditions.core.*;
 import com.ponuing.config.CITRebornConfig;
 import com.ponuing.pack.GlobalProperties;
 import com.ponuing.pack.PackParser;
-import com.ponuing.mixin.ModelLoaderMixin;
 
 import java.util.*;
 
 /**
  * Holds and manages the currently loaded CITs.
  * @see #getActive()
- * @see ModelLoaderMixin
  */
 public class ActiveCITs { private ActiveCITs() {}
 	/**
@@ -24,7 +22,7 @@ public class ActiveCITs { private ActiveCITs() {}
 	 * @see #getActive()
 	 * @see #isActive()
 	 */
-    private static ActiveCITs active = null;
+    private static volatile ActiveCITs active = null;
 
 	/**
 	 * @see #isActive()
@@ -39,7 +37,8 @@ public class ActiveCITs { private ActiveCITs() {}
 	 * @return whether there are active; loaded CITs
 	 */
     public static boolean isActive() {
-        return active != null;
+        ActiveCITs current = active;
+        return current != null && !current.cits.isEmpty();
     }
 
 	/**
@@ -54,14 +53,14 @@ public class ActiveCITs { private ActiveCITs() {}
 
 	/**
 	 * Attempts to load/activate CITs from packs in the given resource manager, disposing of any previously loaded CITs if present.
-	 * @see ModelLoaderMixin
 	 * @see PackParser#loadGlobalProperties(ResourceManager, GlobalProperties)
 	 * @see GlobalProperties#callHandlers()
 	 * @see PackParser#parseCITs(ResourceManager)
 	 * @param resourceManager manager containing resourcepacks with possible CITs
-	 * @param profiler loading profiler that was pushed once into "citresewn:reloading_cits" and would pop after
+     * @param profiler loading profiler
 	 */
     public static void load(ResourceManager resourceManager, Profiler profiler) {
+        CITCache.invalidateAll();
         profiler.push("citresewn:disposing");
         for (CITDisposable disposable : FabricLoader.getInstance().getEntrypoints(CITDisposable.ENTRYPOINT, CITDisposable.class))
             disposable.dispose();
@@ -106,7 +105,8 @@ public class ActiveCITs { private ActiveCITs() {}
 
         profiler.pop();
 
-        if (!cits.isEmpty())
+        // Even a pack with only cit.properties needs its handlers reset on the next reload.
+        if (!cits.isEmpty() || !active.globalProperties.properties.isEmpty())
             ActiveCITs.active = active;
     }
 }

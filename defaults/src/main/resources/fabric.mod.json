@@ -30,12 +30,15 @@
     "citresewn:condition": [
       "com.ponuing.defaults.cit.conditions.ConditionComponents::CONTAINER",
       "com.ponuing.defaults.cit.conditions.ConditionDamage::CONTAINER",
+      "com.ponuing.defaults.cit.conditions.ConditionDamaged::CONTAINER",
       "com.ponuing.defaults.cit.conditions.ConditionDamageMask::CONTAINER",
       "com.ponuing.defaults.cit.conditions.ConditionEnchantmentLevels::CONTAINER",
       "com.ponuing.defaults.cit.conditions.ConditionEnchantments::CONTAINER",
       "com.ponuing.defaults.cit.conditions.ConditionHand::CONTAINER",
       "com.ponuing.defaults.cit.conditions.ConditionItems::CONTAINER",
-      "com.ponuing.defaults.cit.conditions.ConditionStackSize::CONTAINER"
+      "com.ponuing.defaults.cit.conditions.ConditionPotion::CONTAINER",
+      "com.ponuing.defaults.cit.conditions.ConditionStackSize::CONTAINER",
+      "com.ponuing.defaults.cit.conditions.ConditionUnbreakable::CONTAINER"
     ],
     "citresewn:type": [
       "com.ponuing.defaults.cit.types.TypeArmor::CONTAINER",
@@ -44,7 +47,7 @@
       "com.ponuing.defaults.cit.types.TypeItem::CONTAINER"
     ],
     "citresewn:global_property": [
-      "com.ponuing.defaults.cit.types.TypeEnchantment::globalProperty"
+      "com.ponuing.defaults.cit.types.TypeEnchantment::CONTAINER"
     ]
   },
   "mixins": [

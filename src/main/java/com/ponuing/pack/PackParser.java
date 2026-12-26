@@ -27,6 +27,15 @@ public final class PackParser { private PackParser() {}
      * Possible CIT roots in resourcepacks ordered in increasing order of priority.
      */
     public static final List<String> ROOTS = List.of("mcpatcher", "optifine", "citresewn");
+    private static final Set<String> OPTIFINE_GLOBAL_KEYS = Set.of("method", "cap", "fade", "useGlint");
+
+    // Older packs sometimes use cit/cit.properties. A local item rule can also be named cit.
+    private static boolean nestedGlobal(String root, PropertyGroup group) {
+        return group.identifier.getPath().equals(root + "/cit/cit.properties")
+                && !group.properties.isEmpty()
+                && group.properties.keySet().stream().allMatch(key ->
+                        key.namespace().equals("citresewn") && OPTIFINE_GLOBAL_KEYS.contains(key.path()));
+    }
 
     /**
      * Loads a merged global property group from loaded packs making sure to respect order.
@@ -37,20 +46,24 @@ public final class PackParser { private PackParser() {}
      * @return globalProperties
      */
     public static GlobalProperties loadGlobalProperties(ResourceManager resourceManager, GlobalProperties globalProperties) {
-        for (ResourcePack pack : resourceManager.streamResourcePacks().collect(Collectors.toList()))
+        for (ResourcePack pack : resourceManager.streamResourcePacks().toList())
             for (String namespace : pack.getNamespaces(ResourceType.CLIENT_RESOURCES))
-                for (String root : ROOTS) {
-                    Identifier identifier = Identifier.of(namespace, root + "/cit.properties");
-                    try {
-                        InputSupplier<InputStream> citPropertiesSupplier = pack.open(ResourceType.CLIENT_RESOURCES, identifier);
-                        if (citPropertiesSupplier != null)
-                            globalProperties.load(pack.getId(), identifier, citPropertiesSupplier.get());
-                    } catch (FileNotFoundException ignored) {
-                    } catch (Exception e) {
-                        CITReborn.logErrorLoading("Errored while loading global properties: " + identifier + " from " + pack.getId());
-                        e.printStackTrace();
+                for (String root : ROOTS)
+                    for (String path : List.of(root + "/cit.properties", root + "/cit/cit.properties")) {
+                        Identifier identifier = Identifier.of(namespace, path);
+                        try {
+                            InputSupplier<InputStream> source = pack.open(ResourceType.CLIENT_RESOURCES, identifier);
+                            if (source == null)
+                                continue;
+                            PropertyGroup group = PropertyGroup.tryParseGroup(pack.getId(), identifier, source.get());
+                            if (path.equals(root + "/cit.properties") || nestedGlobal(root, group))
+                                globalProperties.merge(group);
+                        } catch (FileNotFoundException ignored) {
+                        } catch (Exception e) {
+                            CITReborn.logErrorLoading("Errored while loading global properties: " + identifier + " from " + pack.getId());
+                            e.printStackTrace();
+                        }
                     }
-                }
         return globalProperties;
     }
 
@@ -66,7 +79,9 @@ public final class PackParser { private PackParser() {}
             for (Map.Entry<Identifier, Resource> entry : resourceManager.findResources(root + "/cit", s -> s.getPath().endsWith(".properties")).entrySet()) {
                 String packName = null;
                 try {
-                    cits.add(parseCIT(PropertyGroup.tryParseGroup(packName = entry.getValue().getPack().getId(), entry.getKey(), entry.getValue().getInputStream()), resourceManager));
+                    packName = entry.getValue().getPackId();
+                    var group = PropertyGroup.tryParseGroup(packName, entry.getKey(), entry.getValue().getInputStream());
+                    if (!nestedGlobal(root, group)) cits.add(parseCIT(group, resourceManager));
                 } catch (CITParsingException e) {
                     CITReborn.logErrorLoading(e.getMessage());
                 } catch (Exception e) {
@@ -76,6 +91,8 @@ public final class PackParser { private PackParser() {}
             }
         }
 
+        for (var container : CITRegistry.TYPES.values())
+            container.collectImplicitCITs(resourceManager, cits::add);
         return cits;
     }
 

@@ -20,16 +20,19 @@ public class PropertiesGroupAdapter extends PropertyGroup {
 
     @Override
     public PropertyGroup load(String packName, Identifier identifier, InputStream is) throws IOException, InvalidIdentifierException {
+        boolean resewn = identifier.getPath().startsWith("citresewn/");
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
             String line;
             int linePos = 0, multilineSkip = 0;
             while ((line = reader.readLine()) != null) {
                 linePos++;
+                if (linePos == 1 && line.startsWith(" "))
+                    line = line.substring(1);
                 line = line.stripLeading();
                 if (line.isEmpty() || line.startsWith("#") || line.startsWith("!"))
                     continue;
 
-                while (line.endsWith("\\")) {
+                while (isContinuation(line)) {
                     String nextLine = reader.readLine();
                     linePos++;
                     multilineSkip++;
@@ -37,13 +40,14 @@ public class PropertiesGroupAdapter extends PropertyGroup {
                         nextLine = "";
                     nextLine = nextLine.stripLeading();
 
-                    if (nextLine.startsWith("#") || nextLine.startsWith("!"))
+                    if (resewn && (nextLine.startsWith("#") || nextLine.startsWith("!")))
                         continue;
 
-                    line = line.substring(0, line.length() - 1) + "\\n" + nextLine;
+                    // Only CIT Resewn preserves line breaks in continued values.
+                    line = line.substring(0, line.length() - 1) + (resewn ? "\\n" : "") + nextLine;
                 }
 
-                line = line.stripTrailing();
+                line = trimUnescapedEnd(line);
 
                 StringBuilder builder = new StringBuilder();
 
@@ -54,6 +58,8 @@ public class PropertiesGroupAdapter extends PropertyGroup {
                     char c = line.charAt(i);
 
                     if (c == '\\') { // escape
+                        if (i + 1 == line.length())
+                            throw new IOException("Incomplete escape in line " + linePos);
                         c = switch (c = line.charAt(++i)) {
                             case 'n' -> '\n';
                             case 'r' -> '\r';
@@ -63,15 +69,16 @@ public class PropertiesGroupAdapter extends PropertyGroup {
                                 try {
                                     i += 4;
                                     yield (char) Integer.parseInt(line.substring(i - 3, i + 1), 16);
-                                } catch (ArrayIndexOutOfBoundsException | NumberFormatException e) {
-                                    throw new IOException("Malformatted escaped unicode character");
+                                } catch (IndexOutOfBoundsException | NumberFormatException e) {
+                                    throw new IOException("Malformed Unicode escape in line " + linePos, e);
                                 }
                             }
 
                             default -> c;
                         };
 
-                    } else if (key == null && (c == '=' || (checkColonSeparator && c == ':'))) {
+                    } else if (key == null && (c == '=' || Character.isWhitespace(c)
+                            || c == ':' && (checkColonSeparator || i + 1 < line.length() && Character.isWhitespace(line.charAt(i + 1))))) {
                         key = builder.toString().stripTrailing();
                         int metadataIndex = key.indexOf('.');
                         if (metadataIndex >= 0) {
@@ -80,7 +87,9 @@ public class PropertiesGroupAdapter extends PropertyGroup {
                         }
 
                         builder = new StringBuilder();
-                        for (i++; i < line.length() && Character.isWhitespace(line.charAt(i)); i++);
+                        i = skipWhitespace(line, i + 1);
+                        if (Character.isWhitespace(c) && i < line.length() && (line.charAt(i) == '=' || line.charAt(i) == ':'))
+                            i = skipWhitespace(line, i + 1);
                         i--;
                         continue;
                     }
@@ -97,5 +106,31 @@ public class PropertiesGroupAdapter extends PropertyGroup {
             }
         }
         return this;
+    }
+
+    private static int skipWhitespace(String line, int index) {
+        while (index < line.length() && Character.isWhitespace(line.charAt(index)))
+            index++;
+        return index;
+    }
+
+    private static String trimUnescapedEnd(String line) {
+        int end = line.length();
+        while (end > 0 && Character.isWhitespace(line.charAt(end - 1))) {
+            int i = end - 1;
+            while (i > 0 && line.charAt(i - 1) == '\\')
+                i--;
+            if ((end - 1 - i) % 2 == 1)
+                break;
+            end--;
+        }
+        return line.substring(0, end);
+    }
+
+    private static boolean isContinuation(String line) {
+        int i = line.length();
+        while (i > 0 && line.charAt(i - 1) == '\\')
+            i--;
+        return (line.length() - i) % 2 == 1;
     }
 }

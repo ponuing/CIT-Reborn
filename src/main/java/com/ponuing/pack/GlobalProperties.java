@@ -34,12 +34,14 @@ public class GlobalProperties extends PropertyGroup {
 
     @Override
     public PropertyGroup load(String packName, Identifier identifier, InputStream is) throws IOException, InvalidIdentifierException {
-        PropertyGroup group = PropertyGroup.tryParseGroup(packName, identifier, is);
+        merge(PropertyGroup.tryParseGroup(packName, identifier, is));
+        return this;
+    }
+
+    void merge(PropertyGroup group) {
         if (group != null)
             for (Map.Entry<PropertyKey, Set<PropertyValue>> entry : group.properties.entrySet())
                 this.properties.computeIfAbsent(entry.getKey(), key -> new LinkedHashSet<>()).addAll(entry.getValue());
-
-        return this;
     }
 
     /**

@@ -4,6 +4,7 @@ import net.minecraft.resource.ResourceManager;
 import net.minecraft.util.Identifier;
 import com.ponuing.CITReborn;
 import com.ponuing.api.CITTypeContainer;
+import com.ponuing.pack.PackParser;
 import com.ponuing.pack.format.PropertyGroup;
 import com.ponuing.pack.format.PropertyKey;
 import com.ponuing.pack.format.PropertyValue;
@@ -35,31 +36,54 @@ public abstract class CITType {
         CITReborn.logWarnLoading("Warning: " + properties.messageWithDescriptorOf(message, value == null ? -1 : value.position()));
     }
 
-    /**
-     * ///// PORTED FROM BETA \\\\\
-     * This shit was ported from the
-     * beta and will be rewritten at
-     * some point!
-     * \\\\\                  /////
-     *
-     * Takes a defined path and resolves it to an identifier pointing to the resourcepack's path of the specified extension(returns null if no path can be resolved).<br>
-     * If definedPath is null, will try to resolve a relative file with the same name as the rootIdentifier with the extension, otherwise: <br>
-     * definedPath will be formatted to replace "\\" with "/" the extension will be appended if not there already. <br>
-     * It will first try using definedPath as an absolute path, if it cant resolve(or definedPath starts with ./), definedPath will be considered relative. <br>
-     * Relative paths support going to parent directories using "..".
-     */
+    /** Prefer the actual pack entry before trying legacy aliases or case corrections. */
     public static Identifier resolveAsset(Identifier rootIdentifier, String path, String defaultedTypeDirectory, String extension, ResourceManager resourceManager) {
+        if (path != null && path.startsWith("~/")) {
+            int slash = rootIdentifier.getPath().indexOf('/');
+            String root = slash < 0 ? "" : rootIdentifier.getPath().substring(0, slash);
+            if (PackParser.ROOTS.contains(root))
+                path = rootIdentifier.getNamespace() + ":" + root + path.substring(1);
+        }
+        Identifier asset = findAsset(rootIdentifier, path, defaultedTypeDirectory, extension, resourceManager);
+        if (asset != null || path == null)
+            return asset;
+
+        String lower = path.toLowerCase(Locale.ROOT);
+        if (!lower.equals(path)) {
+            asset = findAsset(rootIdentifier, lower, defaultedTypeDirectory, extension, resourceManager);
+            if (asset != null)
+                return asset;
+        }
+        if (defaultedTypeDirectory.equals("textures")) {
+            int start = lower.indexOf(':') + 1;
+            if (lower.startsWith("items/", start) || lower.startsWith("blocks/", start)) {
+                int plural = lower.indexOf('/', start) - 1;
+                return findAsset(rootIdentifier, lower.substring(0, plural) + lower.substring(plural + 1),
+                        defaultedTypeDirectory, extension, resourceManager);
+            }
+        }
+        return null;
+    }
+
+    private static Identifier findAsset(Identifier rootIdentifier, String path, String defaultedTypeDirectory, String extension, ResourceManager resourceManager) {
         if (path == null) {
-            path = rootIdentifier.getPath().substring(0, rootIdentifier.getPath().length() - 11);
+            path = rootIdentifier.getPath();
+            int dot = path.lastIndexOf('.');
+            if (dot > path.lastIndexOf('/'))
+                path = path.substring(0, dot);
             if (!path.endsWith(extension))
                 path = path + extension;
             Identifier pathIdentifier = Identifier.of(rootIdentifier.getNamespace(), path);
             return resourceManager.getResource(pathIdentifier).isPresent() ? pathIdentifier: null;
         }
 
+        path = path.replace('\\', '/');
         Identifier pathIdentifier = Identifier.tryParse(path);
+        if (pathIdentifier == null || pathIdentifier.getPath().isBlank())
+            return null;
+        String namespace = path.contains(":") ? pathIdentifier.getNamespace() : rootIdentifier.getNamespace();
 
-        path = pathIdentifier.getPath().replace('\\', '/');
+        path = pathIdentifier.getPath();
         if (!path.endsWith(extension))
             path = path + extension;
 
@@ -72,7 +96,11 @@ public abstract class CITType {
             else if (path.startsWith("assets/")) {
                 path = path.substring(7);
                 int sep = path.indexOf('/');
-                pathIdentifier = Identifier.of(path.substring(0, sep), path.substring(sep + 1));
+                if (sep <= 0)
+                    return null;
+                pathIdentifier = Identifier.tryParse(path.substring(0, sep) + ":" + path.substring(sep + 1));
+                if (pathIdentifier == null)
+                    return null;
                 if (resourceManager.getResource(pathIdentifier).isPresent())
                     return pathIdentifier;
             }
@@ -87,22 +115,38 @@ public abstract class CITType {
         if (path.contains("/")) {
             for (String part : path.split("/")) {
                 if (part.equals("..")) {
-                    if (pathParts.size() == 0)
+                    if (pathParts.isEmpty())
                         return null;
                     pathParts.removeLast();
-                } else
+                } else if (!part.isEmpty() && !part.equals("."))
                     pathParts.addLast(part);
             }
         } else
             pathParts.addLast(path);
         path = String.join("/", pathParts);
 
-        pathIdentifier = Identifier.of(rootIdentifier.getNamespace(), path);
+        pathIdentifier = Identifier.of(namespace, path);
 
         return resourceManager.getResource(pathIdentifier).isPresent() ? pathIdentifier : null;
     }
 
     public static Identifier resolveAsset(Identifier rootIdentifier, PropertyValue path, String defaultedTypeDirectory, String extension, ResourceManager resourceManager) {
         return resolveAsset(rootIdentifier, path == null ? null : path.value(), defaultedTypeDirectory, extension, resourceManager);
+    }
+
+    protected static Identifier resolveTexture(PropertyGroup properties, ResourceManager resources) {
+        PropertyValue tile = properties.getLastWithoutMetadata("citresewn", "tile");
+        if (tile != null)
+            return resolveAsset(properties.identifier, tile, "textures", ".png", resources);
+        PropertyValue tiles = properties.getLastWithoutMetadata("citresewn", "tiles");
+        if (tiles != null) {
+            for (String path : tiles.value().split("\\s+")) {
+                Identifier texture = resolveAsset(properties.identifier, path, "textures", ".png", resources);
+                if (texture != null)
+                    return texture;
+            }
+            return null;
+        }
+        return resolveAsset(properties.identifier, properties.getLastWithoutMetadata("citresewn", "texture"), "textures", ".png", resources);
     }
 }

@@ -40,7 +40,7 @@ repositories {
         name = "Terraformers"
         url = "https://maven.terraformersmc.com/"
     }
-    maven { url 'https://maven.shedaniel.me/' }
+    maven { url = 'https://maven.shedaniel.me/' }
 }
 
 dependencies {
@@ -50,6 +50,7 @@ dependencies {
 
     modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
     modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    localRuntime project(path: ":defaults", configuration: "namedElements")
     include project(path: ":defaults")
 
     modCompileOnly "com.terraformersmc:modmenu:${project.modmenu_version}"

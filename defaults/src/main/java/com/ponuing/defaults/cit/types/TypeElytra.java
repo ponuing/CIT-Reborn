@@ -14,7 +14,7 @@ import com.ponuing.pack.format.PropertyGroup;
 import com.ponuing.pack.format.PropertyKey;
 
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
@@ -26,7 +26,7 @@ public class TypeElytra extends CITType {
 
     @Override
     public Set<PropertyKey> typeProperties() {
-        return Set.of(PropertyKey.of("texture"));
+        return Set.of(PropertyKey.of("texture"), PropertyKey.of("tile"), PropertyKey.of("tiles"));
     }
 
     @Override
@@ -37,7 +37,7 @@ public class TypeElytra extends CITType {
                     if (item != Items.ELYTRA)
                         warn("Non elytra item type condition", null, properties);
 
-        texture = resolveAsset(properties.identifier, properties.getLastWithoutMetadata("citresewn", "texture"), "textures", ".png", resourceManager);
+        texture = resolveTexture(properties, resourceManager);
         if (texture == null)
             throw new CITParsingException("Texture not specified", properties, -1);
     }
@@ -49,7 +49,7 @@ public class TypeElytra extends CITType {
 
         public final List<Function<LivingEntity, ItemStack>> getItemInSlotCompatRedirects = new ArrayList<>();
 
-        public Set<CIT<TypeElytra>> loaded = new HashSet<>();
+        public Set<CIT<TypeElytra>> loaded = new LinkedHashSet<>();
 
         @Override
         public void load(List<CIT<TypeElytra>> parsedCITs) {
