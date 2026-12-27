@@ -195,7 +195,7 @@ public class ConditionNBT extends CITCondition {
                 if (path.length == 1 && owner.name().filter(name -> testString(name, null, context)).isPresent())
                     return true;
                 if (path.length == 2 && path[1].equals("Id")
-                        && owner.id().filter(id -> testString(id.toString(), null, context)).isPresent())
+                        && owner.uuid().filter(id -> testString(id.toString(), null, context)).isPresent())
                     return true;
             }
         }

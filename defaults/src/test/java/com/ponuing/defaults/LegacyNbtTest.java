@@ -16,7 +16,6 @@ import net.minecraft.entity.attribute.EntityAttributeModifier;
 import net.minecraft.entity.attribute.EntityAttributes;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
-import net.minecraft.item.BlockPredicatesChecker;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.item.map.MapDecorationTypes;
@@ -69,9 +68,9 @@ class LegacyNbtTest extends CitTestSupport {
         var destroy = BlockPredicate.Builder.create().blocks(Registries.BLOCK, Blocks.DIRT, Blocks.GRASS_BLOCK).build();
         var place = BlockPredicate.Builder.create().blocks(Registries.BLOCK, Blocks.OAK_LOG)
                 .state(StatePredicate.Builder.create().exactMatch(Properties.AXIS, "x")).build();
-        stack.set(DataComponentTypes.CAN_BREAK, new BlockPredicatesChecker(List.of(destroy)));
+        stack.set(DataComponentTypes.CAN_BREAK, new BlockPredicatesComponent(List.of(destroy)));
         stack.set(DataComponentTypes.TOOLTIP_DISPLAY, TooltipDisplayComponent.DEFAULT.with(DataComponentTypes.CAN_BREAK, true));
-        stack.set(DataComponentTypes.CAN_PLACE_ON, new BlockPredicatesChecker(List.of(place)));
+        stack.set(DataComponentTypes.CAN_PLACE_ON, new BlockPredicatesComponent(List.of(place)));
         assertTrue(matches("nbt.CanDestroy.count=2", stack));
         assertTrue(matches("nbt.CanDestroy.*=minecraft:grass_block", stack));
         assertTrue(matches("nbt.CanPlaceOn.0=minecraft:oak_log[axis=x]", stack));
@@ -82,7 +81,7 @@ class LegacyNbtTest extends CitTestSupport {
         assertTrue(matches("components.can_place_on.predicates.*.state.axis=x", stack));
         assertTrue(matches("components.can_place_on.state.axis=x", stack));
         assertFalse(matches("components.can_place_on.predicates.1.state.axis=x", stack));
-        stack.set(DataComponentTypes.CAN_BREAK, new BlockPredicatesChecker(List.of(destroy, place)));
+        stack.set(DataComponentTypes.CAN_BREAK, new BlockPredicatesComponent(List.of(destroy, place)));
         assertTrue(matches("components.can_break.1.state.axis=x", stack));
         assertTrue(matches("components.can_break.predicates.1.state.axis=x", stack));
         assertTrue(matches("components.can_break.predicates.count=2", stack));

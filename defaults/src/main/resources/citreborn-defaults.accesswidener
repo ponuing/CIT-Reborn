@@ -3,7 +3,7 @@ accessWidener v1 named
 accessible   field   net/minecraft/datafixer/fix/BannerPatternFormatFix OLD_TO_NEW_PATTERNS Ljava/util/Map;
 accessible   field   net/minecraft/datafixer/fix/ItemSpawnEggFix DAMAGE_TO_ENTITY_IDS [Ljava/lang/String;
 accessible   field   net/minecraft/datafixer/fix/EntityIdFix RENAMED_ENTITIES Ljava/util/Map;
-accessible   field   net/minecraft/item/BlockPredicatesChecker predicates Ljava/util/List;
+accessible   field   net/minecraft/component/type/BlockPredicatesComponent predicates Ljava/util/List;
 # TypeEnchantment
 accessible   field   net/minecraft/client/render/VertexConsumerProvider$Immediate layerBuffers Ljava/util/SequencedMap;
 accessible   class   net/minecraft/client/render/RenderLayer$MultiPhaseParameters

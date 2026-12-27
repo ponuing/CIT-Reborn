@@ -12,9 +12,9 @@ import net.minecraft.client.render.*;
 import net.minecraft.client.util.*;
 import net.minecraft.resource.ResourceManager;
 import net.minecraft.util.Identifier;
-import net.minecraft.util.TriState;
 import net.minecraft.util.Util;
 import org.joml.Matrix4f;
+import org.joml.Vector4f;
 import com.ponuing.api.CITGlobalProperties;
 import com.ponuing.api.CITTypeContainer;
 import com.ponuing.cit.*;
@@ -287,6 +287,14 @@ public class TypeEnchantment extends CITType {
         }
     }
     
+    public Vector4f color() {
+        return new Vector4f(r, g, b, a * methodIntensity.intensity);
+    }
+
+    public interface GlintLayer {
+        void CITReborn$setEffect(TypeEnchantment effect);
+    }
+
     public enum GlintRenderLayer {
         ARMOR_ENTITY_GLINT("armor_entity_glint", 0.16f),
         GLINT_TRANSLUCENT("glint_translucent", 8f),
@@ -302,24 +310,23 @@ public class TypeEnchantment extends CITType {
         }
 
         public RenderLayer build(TypeEnchantment effect, Identifier id) {
-            var texture = new RenderPhase.Texture(effect.texture, effect.blur ? TriState.TRUE : TriState.FALSE, false);
+            var texture = new RenderPhase.Texture(effect.texture, false);
             var texturing = new RenderPhase.Texturing("citreborn_glint", () -> {
+                MinecraftClient.getInstance().getTextureManager().getTexture(effect.texture).setFilter(effect.blur, false);
                 float time = Util.getMeasuringTimeMs() * CITRebornDefaultsConfig.INSTANCE.type_enchantment_scroll_multiplier * effect.speed;
                 float x = time % 110000f / 110000f;
                 float y = time % 30000f / 30000f;
                 RenderSystem.setTextureMatrix(new Matrix4f().translation(-x, y, 0).rotateZ(effect.rotation).scale(scale));
-                RenderSystem.setShaderColor(effect.r, effect.g, effect.b, effect.a * effect.methodIntensity.intensity);
-            }, () -> {
-                RenderSystem.resetTextureMatrix();
-                RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
-            });
+            }, RenderSystem::resetTextureMatrix);
 
             var layer = RenderLayer.MultiPhaseParameters.builder().texture(texture).texturing(texturing);
             if (this == ARMOR_ENTITY_GLINT)
                 layer.layering(RenderPhaseAccessor.VIEW_OFFSET_Z_LAYERING());
             if (this == GLINT_TRANSLUCENT)
                 layer.target(RenderPhaseAccessor.ITEM_ENTITY_TARGET());
-            return RenderLayer.of("citresewn:enchantment_" + name + ":" + id, 1536, effect.blend.pipeline(), layer.build(false));
+            RenderLayer glint = RenderLayer.of("citresewn:enchantment_" + name + ":" + id, 1536, effect.blend.pipeline(), layer.build(false));
+            ((GlintLayer) glint).CITReborn$setEffect(effect);
+            return glint;
         }
 
         public VertexConsumer tryApply(VertexConsumer base, RenderLayer baseLayer, VertexConsumerProvider provider) {

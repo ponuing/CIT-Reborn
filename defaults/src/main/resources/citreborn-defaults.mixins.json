@@ -14,6 +14,7 @@
     "types.enchantment.ItemRendererMixin",
     "types.enchantment.ItemStackMixin",
     "types.enchantment.MinecraftClientMixin",
+    "types.enchantment.MultiPhaseMixin",
     "types.enchantment.RenderPhaseAccessor",
     "types.item.BakedModelManagerMixin",
     "types.item.ItemVariantMixin",

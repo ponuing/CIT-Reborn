@@ -3,10 +3,10 @@ package com.ponuing.defaults.compat;
 import com.ponuing.cit.CITContext;
 import net.minecraft.component.ComponentType;
 import net.minecraft.component.type.AttributeModifierSlot;
+import net.minecraft.component.type.BlockPredicatesComponent;
 import net.minecraft.component.type.FireworkExplosionComponent;
 import net.minecraft.component.type.ItemEnchantmentsComponent;
 import net.minecraft.datafixer.fix.BannerPatternFormatFix;
-import net.minecraft.item.BlockPredicatesChecker;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.SpawnEggItem;
 import net.minecraft.nbt.*;
@@ -344,7 +344,7 @@ public final class LegacyItemTag {
             return;
         var owner = new NbtCompound();
         profile.name().ifPresent(name -> owner.putString("Name", name));
-        profile.id().ifPresent(id -> owner.putIntArray("Id", Uuids.toIntArray(id)));
+        profile.uuid().ifPresent(id -> owner.putIntArray("Id", Uuids.toIntArray(id)));
         var properties = new NbtCompound();
         profile.properties().asMap().forEach((name, values) -> {
             var list = new NbtList();
@@ -474,7 +474,7 @@ public final class LegacyItemTag {
         }
     }
 
-    private static void predicates(NbtCompound tag, String name, BlockPredicatesChecker checker) {
+    private static void predicates(NbtCompound tag, String name, BlockPredicatesComponent checker) {
         if (checker == null)
             return;
         var entries = new NbtList();

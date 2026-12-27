@@ -50,6 +50,7 @@ import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.BuiltinRegistries;
 import net.minecraft.registry.RegistryKeys;
 import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.resource.*;
 import net.minecraft.resource.metadata.ResourceMetadata;
 import net.minecraft.text.Text;
@@ -143,7 +144,7 @@ class CitRulesTest extends CitTestSupport {
         sword.set(DataComponentTypes.ENCHANTMENTS, enchantments.build());
         sword.set(DataComponentTypes.CUSTOM_NAME, Text.literal("Cobalt Sword"));
         assertNotNull(LegacyNbtUtils.encodeStack(sword, oldRegistry));
-        assertThrows(IllegalStateException.class, () -> sword.toNbt(newRegistry));
+        assertTrue(ItemStack.CODEC.encodeStart(newRegistry.getOps(NbtOps.INSTANCE), sword).isError());
         assertNull(LegacyNbtUtils.encodeStack(sword, newRegistry));
         assertTrue(matches("nbt.display.Name=ipattern:*cobalt*", sword));
         assertTrue(matches("nbt.Enchantments.*.id=minecraft:sharpness", sword));
