@@ -9,6 +9,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.*;
+import net.minecraft.client.render.item.ItemRenderState;
 import net.minecraft.client.util.*;
 import net.minecraft.resource.ResourceManager;
 import net.minecraft.util.Identifier;
@@ -29,6 +30,7 @@ import com.ponuing.util.logic.Loops;
 import java.lang.ref.WeakReference;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 public class TypeEnchantment extends CITType {
     public static final Container CONTAINER = new Container();
@@ -59,6 +61,7 @@ public class TypeEnchantment extends CITType {
     public Blend blend;
 
     public final Map<GlintRenderLayer, RenderLayer> renderLayers = new EnumMap<>(GlintRenderLayer.class);
+    private final Map<GlintRenderLayer, List<RenderLayer>> variants = new EnumMap<>(GlintRenderLayer.class);
     private final MergeMethodIntensity methodIntensity = new MergeMethodIntensity();
     private Set<Identifier> enchantmentChecks = null;
 
@@ -154,15 +157,27 @@ public class TypeEnchantment extends CITType {
                 loadedLayered.addAll(layers.values());
             }
 
-            // Buffer order sets draw order. Weight breaks ties within a layer.
-            var buffers = MinecraftClient.getInstance().getBufferBuilders().getEntityVertexConsumers().layerBuffers;
-            for (var layer : layers.values())
-                for (CIT<TypeEnchantment> cit : layer)
-                    for (GlintRenderLayer glintLayer : GlintRenderLayer.values()) {
-                        RenderLayer renderLayer = glintLayer.build(cit.type, cit.propertiesIdentifier);
-                        cit.type.renderLayers.put(glintLayer, renderLayer);
-                        buffers.put(renderLayer, new BufferAllocator(renderLayer.getExpectedBufferSize()));
-                    }
+            for (var cit : loaded)
+                for (var kind : GlintRenderLayer.values())
+                    cit.type.renderLayers.put(kind, kind.build(cit.type, cit.propertiesIdentifier));
+            syncBuffers(false);
+        }
+
+        // Preserve pack layer order when a new opacity needs its own buffer.
+        private void syncBuffers(boolean release) {
+            var client = MinecraftClient.getInstance();
+            if (client == null)
+                return;
+            var buffers = client.getBufferBuilders().getEntityVertexConsumers().layerBuffers;
+            for (var group : loadedLayered)
+                for (var cit : group)
+                    cit.type.forEachLayer(layer -> {
+                        var buffer = buffers.remove(layer);
+                        if (!release)
+                            buffers.put(layer, buffer != null ? buffer : new BufferAllocator(layer.getExpectedBufferSize()));
+                        else if (buffer != null)
+                            buffer.close();
+                    });
         }
 
         @Override
@@ -196,13 +211,7 @@ public class TypeEnchantment extends CITType {
             appliedContext = null;
             apply = false;
 
-            for (CIT<TypeEnchantment> cit : loaded)
-                for (RenderLayer renderLayer : cit.type.renderLayers.values()) {
-                    BufferAllocator buffer = MinecraftClient.getInstance().getBufferBuilders().getEntityVertexConsumers().layerBuffers.remove(renderLayer);
-                    if (buffer != null)
-                        buffer.close();
-                }
-
+            syncBuffers(true);
             loaded.clear();
             synchronized (loadedLayered) {
                 loadedLayered.clear();
@@ -216,6 +225,17 @@ public class TypeEnchantment extends CITType {
 
         public boolean shouldApply() {
             return apply && active();
+        }
+
+        public void markGlint(ItemRenderState state) {
+            if (!shouldApply())
+                return;
+            state.markAnimated();
+            for (var cit : appliedContext) {
+                state.addModelKey(cit.type);
+                if (globalMergeMethod != MergeMethodIntensity.MergeMethod.CYCLE)
+                    state.addModelKey(cit.type.methodIntensity.intensity);
+            }
         }
 
         public boolean shouldNotApplyDefaultGlint() {
@@ -287,12 +307,17 @@ public class TypeEnchantment extends CITType {
         }
     }
     
+    private void forEachLayer(Consumer<RenderLayer> action) {
+        renderLayers.values().forEach(action);
+        variants.values().forEach(list -> list.forEach(action));
+    }
+
     public Vector4f color() {
         return new Vector4f(r, g, b, a * methodIntensity.intensity);
     }
 
     public interface GlintLayer {
-        void CITReborn$setEffect(TypeEnchantment effect);
+        boolean CITReborn$bind(Vector4f color, int tick);
     }
 
     public enum GlintRenderLayer {
@@ -324,23 +349,40 @@ public class TypeEnchantment extends CITType {
                 layer.layering(RenderPhaseAccessor.VIEW_OFFSET_Z_LAYERING());
             if (this == GLINT_TRANSLUCENT)
                 layer.target(RenderPhaseAccessor.ITEM_ENTITY_TARGET());
-            RenderLayer glint = RenderLayer.of("citresewn:enchantment_" + name + ":" + id, 1536, effect.blend.pipeline(), layer.build(false));
-            ((GlintLayer) glint).CITReborn$setEffect(effect);
-            return glint;
+            return RenderLayer.of("citresewn:enchantment_" + name + ":" + id, 1536, effect.blend.pipeline(), layer.build(false));
         }
 
-        public VertexConsumer tryApply(VertexConsumer base, RenderLayer baseLayer, VertexConsumerProvider provider) {
-            if (!CONTAINER.apply || CONTAINER.appliedContext == null || CONTAINER.appliedContext.isEmpty())
-                return null;
+        public static GlintRenderLayer item(RenderLayer layer, boolean solid) {
+            if (MinecraftClient.isFabulousGraphicsOrBetter() && layer == TexturedRenderLayers.getItemEntityTranslucentCull())
+                return GLINT_TRANSLUCENT;
+            return solid ? GLINT : ENTITY_GLINT;
+        }
 
-            VertexConsumer[] layers = new VertexConsumer[CONTAINER.appliedContext.size()];
+        public void submit(Consumer<RenderLayer> draw) {
+            for (var cit : CONTAINER.appliedContext) {
+                if (cit.type.methodIntensity.intensity > 0)
+                    draw.accept(pass(cit));
+            }
+        }
 
-            for (int i = 0; i < layers.length; i++)
-                layers[i] = provider.getBuffer(CONTAINER.appliedContext.get(i).type.renderLayers.get(GlintRenderLayer.this));
+        private RenderLayer pass(CIT<TypeEnchantment> cit) {
+            var effect = cit.type;
+            var color = effect.color();
+            int tick = MergeMethodIntensity.MergeMethod.ticks;
+            var base = effect.renderLayers.get(this);
+            if (((GlintLayer) base).CITReborn$bind(color, tick))
+                return base;
 
-            provider.getBuffer(baseLayer); // refresh base layer for armor consumer
+            var variants = effect.variants.computeIfAbsent(this, key -> new ArrayList<>());
+            for (var layer : variants)
+                if (((GlintLayer) layer).CITReborn$bind(color, tick))
+                    return layer;
 
-            return base == null ? VertexConsumers.union(layers) : VertexConsumers.union(VertexConsumers.union(layers), base);
+            var layer = build(effect, cit.propertiesIdentifier);
+            ((GlintLayer) layer).CITReborn$bind(color, tick);
+            variants.add(layer);
+            CONTAINER.syncBuffers(false);
+            return layer;
         }
     }
 

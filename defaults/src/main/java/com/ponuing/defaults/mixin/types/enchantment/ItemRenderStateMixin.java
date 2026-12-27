@@ -4,7 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.ponuing.cit.CITContext;
 import com.ponuing.defaults.cit.types.TypeEnchantment;
-import net.minecraft.client.render.VertexConsumerProvider;
+import net.minecraft.client.render.command.OrderedRenderCommandQueue;
 import net.minecraft.client.render.item.ItemRenderState;
 import net.minecraft.client.util.math.MatrixStack;
 import org.spongepowered.asm.mixin.Mixin;
@@ -28,12 +28,12 @@ public class ItemRenderStateMixin implements TypeEnchantment.RenderState {
     }
 
     @WrapMethod(method = "render")
-    private void CITReborn$drawGlint(MatrixStack matrices, VertexConsumerProvider vertices, int light, int overlay,
+    private void CITReborn$drawGlint(MatrixStack matrices, OrderedRenderCommandQueue queue, int light, int overlay, int outline,
                                      Operation<Void> original) {
         if (CITReborn$glintContext == null) {
-            original.call(matrices, vertices, light, overlay);
+            original.call(matrices, queue, light, overlay, outline);
             return;
         }
-        TypeEnchantment.CONTAINER.withContext(CITReborn$glintContext, () -> original.call(matrices, vertices, light, overlay));
+        TypeEnchantment.CONTAINER.withContext(CITReborn$glintContext, () -> original.call(matrices, queue, light, overlay, outline));
     }
 }

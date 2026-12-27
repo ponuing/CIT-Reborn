@@ -9,6 +9,7 @@ import net.minecraft.item.ItemDisplayContext;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.entry.RegistryEntry;
+import net.minecraft.util.HeldItemContext;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.Arm;
 import net.minecraft.world.World;
@@ -49,6 +50,10 @@ public class CITContext {
 
     public CITContext(ItemStack stack, World world, LivingEntity entity) {
         this(stack, world, entity, null);
+    }
+
+    public CITContext(ItemStack stack, World world, HeldItemContext holder, ItemDisplayContext mode) {
+        this(stack, world, holder == null ? null : holder.getEntity(), mode);
     }
 
     public CITContext(ItemStack stack, World world, LivingEntity entity, ItemDisplayContext mode) {

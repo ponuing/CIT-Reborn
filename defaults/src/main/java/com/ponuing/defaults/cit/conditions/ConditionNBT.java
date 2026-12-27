@@ -9,6 +9,7 @@ import net.minecraft.text.Text;
 import net.minecraft.text.TextCodecs;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.Uuids;
 import com.ponuing.api.CITConditionContainer;
 import com.ponuing.cit.CITCondition;
 import com.ponuing.cit.CITContext;
@@ -189,16 +190,6 @@ public class ConditionNBT extends CITCondition {
             var lore = context.stack.get(DataComponentTypes.LORE);
             return (lore != null && !lore.lines().isEmpty() && testLore(lore, path[2], context)) || testCustomData(context);
         }
-        if (!raw && path[0].equals("SkullOwner")) {
-            var owner = context.stack.get(DataComponentTypes.PROFILE);
-            if (owner != null) {
-                if (path.length == 1 && owner.name().filter(name -> testString(name, null, context)).isPresent())
-                    return true;
-                if (path.length == 2 && path[1].equals("Id")
-                        && owner.uuid().filter(id -> testString(id.toString(), null, context)).isPresent())
-                    return true;
-            }
-        }
         if (path.length == 1) {
             switch (path[0]) {
                 case "Potion" -> {
@@ -221,6 +212,13 @@ public class ConditionNBT extends CITCondition {
             return true;
 
         var tag = LegacyItemTag.get(context, raw);
+        if (!raw && path[0].equals("SkullOwner") && tag.get("SkullOwner") instanceof NbtCompound owner) {
+            if (path.length == 1 && owner.getString("Name").filter(name -> testString(name, null, context)).isPresent())
+                return true;
+            if (path.length == 2 && path[1].equals("Id") && owner.getIntArray("Id").filter(id -> id.length == 4)
+                    .map(Uuids::toUuid).filter(id -> testString(id.toString(), null, context)).isPresent())
+                return true;
+        }
         if (testPath(tag, 0, context))
             return true;
         if (path[0].equals("tag") && !tag.isEmpty() && testPath(tag, 1, context))

@@ -17,6 +17,8 @@ import net.minecraft.component.type.ItemEnchantmentsComponent;
 import net.minecraft.component.type.NbtComponent;
 import net.minecraft.component.type.PotionContentsComponent;
 import net.minecraft.enchantment.Enchantments;
+import net.minecraft.entity.EntityType;
+import net.minecraft.entity.TypedEntityData;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.nbt.NbtCompound;
@@ -241,9 +243,7 @@ class OptifineRulesTest extends CitTestSupport {
             assertTrue(applies(manager, "items=spawn_egg\nnbt.EntityTag.id=minecraft:zombie", zombie));
             assertTrue(applies(manager, "items=383\ndamage=57\nnbt.EntityTag.id=PigZombie",
                     new ItemStack(Items.ZOMBIFIED_PIGLIN_SPAWN_EGG)));
-            var entity = new NbtCompound();
-            entity.putString("id", "minecraft:creeper");
-            zombie.set(DataComponentTypes.ENTITY_DATA, NbtComponent.of(entity));
+            zombie.set(DataComponentTypes.ENTITY_DATA, TypedEntityData.create(EntityType.CREEPER, new NbtCompound()));
             assertTrue(matches("nbt.EntityTag.id=minecraft:creeper", zombie));
             assertFalse(matches("nbt.EntityTag.id=minecraft:zombie", zombie));
         }

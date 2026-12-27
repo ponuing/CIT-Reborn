@@ -23,7 +23,8 @@ public class CITReborn implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         CITRegistry.registerAll();
-        PreparableModelLoadingPlugin.<ResourceManager>register((resources, executor) -> {
+        PreparableModelLoadingPlugin.<ResourceManager>register((store, executor) -> {
+            var resources = store.getResourceManager();
             ActiveCITs.load(resources, Profilers.get());
             return CompletableFuture.completedFuture(resources);
         }, (resources, models) -> {

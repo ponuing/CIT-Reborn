@@ -4,9 +4,9 @@ import net.minecraft.client.item.ItemModelManager;
 import net.minecraft.client.render.item.ItemRenderState;
 import net.minecraft.client.render.item.model.ItemModel;
 import net.minecraft.client.world.ClientWorld;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.item.ItemStack;
 import net.minecraft.item.ItemDisplayContext;
+import net.minecraft.item.ItemStack;
+import net.minecraft.util.HeldItemContext;
 import net.minecraft.world.World;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -20,13 +20,13 @@ import static com.ponuing.defaults.cit.types.TypeItem.CONTAINER;
 
 @Mixin(ItemModelManager.class)
 public class ItemRendererMixin {
-    @Inject(method = "update(Lnet/minecraft/client/render/item/ItemRenderState;Lnet/minecraft/item/ItemStack;Lnet/minecraft/item/ItemDisplayContext;Lnet/minecraft/world/World;Lnet/minecraft/entity/LivingEntity;I)V", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "update(Lnet/minecraft/client/render/item/ItemRenderState;Lnet/minecraft/item/ItemStack;Lnet/minecraft/item/ItemDisplayContext;Lnet/minecraft/world/World;Lnet/minecraft/util/HeldItemContext;I)V", at = @At("HEAD"), cancellable = true)
     private void CITReborn$updateItemModel(ItemRenderState state, ItemStack stack, ItemDisplayContext mode,
-                                          World world, LivingEntity entity, int seed, CallbackInfo ci) {
+                                          World world, HeldItemContext holder, int seed, CallbackInfo ci) {
         if (!CONTAINER.active())
             return;
 
-        CITContext context = new CITContext(stack, world, entity, mode);
+        CITContext context = new CITContext(stack, world, holder, mode);
         CIT<TypeItem> cit = CONTAINER.getCIT(context, seed);
         if (cit == null)
             return;
@@ -36,7 +36,7 @@ public class ItemRendererMixin {
             return;
 
         ClientWorld clientWorld = world instanceof ClientWorld cw ? cw : null;
-        itemModel.update(state, stack, (ItemModelManager) (Object) this, mode, clientWorld, entity, seed);
+        itemModel.update(state, stack, (ItemModelManager) (Object) this, mode, clientWorld, holder, seed);
         ci.cancel();
     }
 }

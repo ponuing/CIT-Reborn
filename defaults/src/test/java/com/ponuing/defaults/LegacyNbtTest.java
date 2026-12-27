@@ -1,5 +1,7 @@
 package com.ponuing.defaults;
 
+import com.google.common.collect.ImmutableMultimap;
+import com.mojang.authlib.GameProfile;
 import com.mojang.authlib.properties.Property;
 import com.mojang.authlib.properties.PropertyMap;
 import com.ponuing.cit.CITContext;
@@ -9,9 +11,12 @@ import it.unimi.dsi.fastutil.ints.IntList;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.entity.BannerPatterns;
 import net.minecraft.block.entity.BeehiveBlockEntity;
+import net.minecraft.block.entity.BlockEntityType;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.*;
 import net.minecraft.enchantment.Enchantments;
+import net.minecraft.entity.EntityType;
+import net.minecraft.entity.TypedEntityData;
 import net.minecraft.entity.attribute.EntityAttributeModifier;
 import net.minecraft.entity.attribute.EntityAttributes;
 import net.minecraft.entity.effect.StatusEffectInstance;
@@ -315,7 +320,8 @@ class LegacyNbtTest extends CitTestSupport {
         front.putString("color", "blue");
         front.putBoolean("has_glowing_text", true);
         block.put("front_text", front);
-        sign.set(DataComponentTypes.BLOCK_ENTITY_DATA, NbtComponent.of(block));
+        sign.set(DataComponentTypes.BLOCK_ENTITY_DATA, TypedEntityData.create(BlockEntityType.SIGN, block));
+        assertTrue(matches("nbt.BlockEntityTag.id=minecraft:sign", sign));
         assertTrue(matches("nbt.BlockEntityTag.Text1=Entrance", sign));
         assertTrue(matches("nbt.BlockEntityTag.Text2=raw:pattern:*Line 2*", sign));
         assertTrue(matches("nbt.BlockEntityTag.Text3=Exit", sign));
@@ -323,7 +329,7 @@ class LegacyNbtTest extends CitTestSupport {
         assertTrue(matches("nbt.BlockEntityTag.Color=blue", sign));
         assertTrue(matches("nbt.BlockEntityTag.GlowingText=1", sign));
         assertFalse(matches("nbt.BlockEntityTag.Text2=Entrance", sign));
-        assertEquals(block, sign.get(DataComponentTypes.BLOCK_ENTITY_DATA).copyNbt());
+        assertEquals(block, sign.get(DataComponentTypes.BLOCK_ENTITY_DATA).copyNbtWithoutId());
     }
 
     @Test
@@ -337,8 +343,7 @@ class LegacyNbtTest extends CitTestSupport {
         assertTrue(matches("nbt.Decorations.0.rot=90", map));
         var hive = new ItemStack(Items.BEEHIVE);
         var entity = new NbtCompound();
-        entity.putString("id", "minecraft:bee");
-        hive.set(DataComponentTypes.BEES, new BeesComponent(List.of(new BeehiveBlockEntity.BeeData(NbtComponent.of(entity), 10, 40))));
+        hive.set(DataComponentTypes.BEES, new BeesComponent(List.of(new BeehiveBlockEntity.BeeData(TypedEntityData.create(EntityType.BEE, entity), 10, 40))));
         assertTrue(matches("nbt.BlockEntityTag.Bees.0.EntityData.id=minecraft:bee", hive));
         assertTrue(matches("nbt.BlockEntityTag.Bees.*.TicksInHive=10", hive));
         assertTrue(matches("nbt.BlockEntityTag.bees.*.min_ticks_in_hive=40", hive));
@@ -350,11 +355,21 @@ class LegacyNbtTest extends CitTestSupport {
     }
 
     @Test
+    void testDynamicProfile() throws Exception {
+        var head = new ItemStack(Items.PLAYER_HEAD);
+        head.set(DataComponentTypes.PROFILE, ProfileComponent.ofDynamic("Alex"));
+        assertTrue(matches("nbt.SkullOwner=Alex", head));
+        assertFalse(matches("nbt.SkullOwner.Id=exists:true", head));
+        head.set(DataComponentTypes.PROFILE, ProfileComponent.ofDynamic(new UUID(0, 2)));
+        assertTrue(matches("nbt.SkullOwner.Id=00000000-0000-0000-0000-000000000002", head));
+        assertFalse(matches("nbt.SkullOwner.Name=exists:true", head));
+    }
+
+    @Test
     void testProfileAndFireworks() throws Exception {
         var head = new ItemStack(Items.PLAYER_HEAD);
-        var textures = new PropertyMap();
-        textures.put("textures", new Property("textures", "local-test-value"));
-        head.set(DataComponentTypes.PROFILE, new ProfileComponent(Optional.of("Alex"), Optional.of(new UUID(0, 1)), textures));
+        var textures = new PropertyMap(ImmutableMultimap.of("textures", new Property("textures", "local-test-value")));
+        head.set(DataComponentTypes.PROFILE, ProfileComponent.ofStatic(new GameProfile(new UUID(0, 1), "Alex", textures)));
         assertTrue(matches("nbt.SkullOwner.Name=Alex", head));
         assertTrue(matches("nbt.SkullOwner=Alex", head));
         assertFalse(matches("nbt.SkullOwner=Steve", head));

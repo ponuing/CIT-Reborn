@@ -1,6 +1,6 @@
 package com.ponuing.defaults.mixin.types.elytra;
 
-import net.minecraft.client.render.VertexConsumerProvider;
+import net.minecraft.client.render.command.OrderedRenderCommandQueue;
 import net.minecraft.client.render.entity.feature.ElytraFeatureRenderer;
 import net.minecraft.client.render.entity.state.BipedEntityRenderState;
 import net.minecraft.client.util.math.MatrixStack;
@@ -19,11 +19,11 @@ import static com.ponuing.defaults.cit.types.TypeElytra.CONTAINER;
 @Mixin(ElytraFeatureRenderer.class)
 public class ElytraFeatureRendererMixin {
     @ModifyVariable(
-        method = "render(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;ILnet/minecraft/client/render/entity/state/BipedEntityRenderState;FF)V",
+        method = "render(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;ILnet/minecraft/client/render/entity/state/BipedEntityRenderState;FF)V",
         at = @At(value = "STORE"),
         ordinal = 0
     )
-    public Identifier CITReborn$overrideCapeElytra(Identifier used, MatrixStack matrixStack, VertexConsumerProvider vertexConsumerProvider, int i, BipedEntityRenderState state, float f, float g) {
+    public Identifier CITReborn$overrideCapeElytra(Identifier used, MatrixStack matrixStack, OrderedRenderCommandQueue queue, int i, BipedEntityRenderState state, float f, float g) {
         if (!CONTAINER.active())
             return used;
 

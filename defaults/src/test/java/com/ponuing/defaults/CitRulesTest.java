@@ -13,9 +13,13 @@ import net.fabricmc.fabric.impl.client.model.loading.ModelLoadingEventDispatcher
 import net.fabricmc.fabric.impl.client.model.loading.ModelLoadingPluginManager;
 import net.minecraft.client.item.ItemAsset;
 import net.minecraft.client.render.item.ItemRenderState;
+import net.minecraft.client.render.item.KeyedItemRenderState;
 import net.minecraft.client.model.Model;
 import net.minecraft.client.model.ModelPart;
 import net.minecraft.client.render.RenderLayer;
+import net.minecraft.client.render.command.BatchingRenderCommandQueue;
+import net.minecraft.client.render.command.ModelCommandRenderer;
+import net.minecraft.client.render.command.OrderedRenderCommandQueueImpl;
 import net.minecraft.client.render.entity.equipment.EquipmentModel;
 import net.minecraft.client.render.entity.equipment.EquipmentModelLoader;
 import net.minecraft.client.util.math.MatrixStack;
@@ -52,7 +56,6 @@ import net.minecraft.registry.RegistryKeys;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.resource.*;
-import net.minecraft.resource.metadata.ResourceMetadata;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.Unit;
@@ -66,6 +69,7 @@ import java.util.List;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -289,6 +293,44 @@ class CitRulesTest extends CitTestSupport {
     }
 
     @Test
+    void testQueuedGlints() throws Exception {
+        try (var manager = resources("test.png")) {
+            Files.writeString(pack.resolve("assets/minecraft/optifine/cit/test.properties"),
+                    "type=enchantment\nitems=golden_sword\nenchantments=sharpness\nspeed=1");
+            ActiveCITs.load(manager, Profilers.get());
+            var registry = BuiltinRegistries.createWrapperLookup().getOrThrow(RegistryKeys.ENCHANTMENT);
+            var plain = new ItemStack(Items.GOLDEN_SWORD);
+            var full = plain.copy();
+            full.addEnchantment(registry.getOrThrow(Enchantments.SHARPNESS), 1);
+            var half = full.copy();
+            half.addEnchantment(registry.getOrThrow(Enchantments.UNBREAKING), 1);
+
+            var keys = new ArrayList<Object>();
+            var layers = new ArrayList<RenderLayer>();
+            var glints = TypeEnchantment.CONTAINER;
+            for (var stack : List.of(plain, full, half, full)) {
+                var state = new KeyedItemRenderState();
+                glints.withContext(new CITContext(stack, null, null), () -> {
+                    glints.markGlint(state);
+                    if (glints.shouldApply())
+                        TypeEnchantment.GlintRenderLayer.GLINT.submit(layers::add);
+                });
+                assertFalse(glints.shouldApply());
+                assertEquals(stack != plain, state.isAnimated());
+                keys.add(state.getModelKey());
+            }
+            assertNotEquals(keys.get(0), keys.get(1));
+            assertNotEquals(keys.get(1), keys.get(2));
+            assertEquals(keys.get(1), keys.get(3));
+            assertEquals(3, layers.size());
+            assertNotSame(layers.get(0), layers.get(1));
+            assertSame(layers.get(0), layers.get(2));
+        } finally {
+            ActiveCITs.load(ResourceManager.Empty.INSTANCE, Profilers.get());
+        }
+    }
+
+    @Test
     void testInvalidGlobals() throws Exception {
         var settings = TypeEnchantment.CONTAINER;
         var value = properties("cap=-1\nfade=NaN\nuseGlint=maybe\nrotation=90");
@@ -310,7 +352,7 @@ class CitRulesTest extends CitTestSupport {
     void testRendererMixins() throws Exception {
         for (Class<?> target : List.of(EquipmentRenderer.class, BasicItemModel.Unbaked.class,
                 net.minecraft.client.render.item.model.SpecialItemModel.Unbaked.class,
-                net.minecraft.client.item.ItemModelManager.class, net.minecraft.client.render.item.ItemRenderer.class,
+                net.minecraft.client.item.ItemModelManager.class, OrderedRenderCommandQueueImpl.class,
                 net.minecraft.client.render.entity.feature.ElytraFeatureRenderer.class, BakedModelManager.class,
                 ReloadableResourceManagerImpl.class, DirectoryResourcePack.class, net.minecraft.client.gui.screen.ChatScreen.class,
                 net.minecraft.client.texture.atlas.AtlasLoader.class))
@@ -349,22 +391,33 @@ class CitRulesTest extends CitTestSupport {
                 var renderer = new EquipmentRenderer(new EquipmentModelLoader() {
                     public EquipmentModel get(RegistryKey<EquipmentAsset> key) { return equipment; }
                 }, null);
-                var model = new Model(new ModelPart(List.of(), Map.of()), RenderLayer::getArmorCutoutNoCull) {};
+                var model = new Model<Object>(new ModelPart(List.of(), Map.of()), RenderLayer::getArmorCutoutNoCull) {};
                 var plain = new ItemStack(Items.LEATHER_LEGGINGS);
                 var blue = plain.copy();
                 blue.set(DataComponentTypes.DYED_COLOR, new DyedColorComponent(0x334cb2));
                 List<RenderLayer> draws = new ArrayList<>();
+                var queue = new OrderedRenderCommandQueueImpl() {
+                    final BatchingRenderCommandQueue batch = new BatchingRenderCommandQueue(this) {
+                        @Override
+                        public <S> void submitModel(Model<? super S> model, S state, MatrixStack matrices, RenderLayer layer,
+                                                    int light, int overlay, int color, Sprite sprite, int outline,
+                                                    ModelCommandRenderer.CrumblingOverlayCommand crumbling) {
+                            draws.add(layer);
+                        }
+                    };
+
+                    @Override
+                    public BatchingRenderCommandQueue getBatchingQueue(int order) { return batch; }
+                };
                 for (var stack : List.of(plain, blue, plain, blue))
-                    renderer.render(layerType, EquipmentAssetKeys.LEATHER, model, stack, new MatrixStack(),
-                            draw -> { draws.add(draw); return null; }, 0);
+                    renderer.render(layerType, EquipmentAssetKeys.LEATHER, model, null, stack, new MatrixStack(), queue, 0, 0);
                 var vanilla = RenderLayer.getArmorCutoutNoCull(layer.getFullTextureId(layerType));
                 var custom = RenderLayer.getArmorCutoutNoCull(Identifier.ofVanilla("optifine/cit/blue.png"));
                 assertEquals(List.of(vanilla, custom, vanilla, custom), draws);
 
                 Files.writeString(rule, rules.replace("blue.png", "new.png"));
                 ActiveCITs.load(manager, Profilers.get());
-                renderer.render(layerType, EquipmentAssetKeys.LEATHER, model, blue, new MatrixStack(),
-                        draw -> { draws.add(draw); return null; }, 0);
+                renderer.render(layerType, EquipmentAssetKeys.LEATHER, model, null, blue, new MatrixStack(), queue, 0, 0);
                 assertSame(RenderLayer.getArmorCutoutNoCull(Identifier.ofVanilla("optifine/cit/new.png")), draws.getLast());
             } finally {
                 ActiveCITs.load(ResourceManager.Empty.INSTANCE, Profilers.get());
@@ -411,7 +464,7 @@ class CitRulesTest extends CitTestSupport {
             ActiveCITs.load(manager, Profilers.get());
             var sources = AtlasLoader.of(manager, Identifier.ofVanilla("blocks")).loadSources(manager);
             assertEquals(3, sources.size());
-            var opener = SpriteOpener.create(List.of(AnimationResourceMetadata.SERIALIZER));
+            var opener = SpriteOpener.create(Set.of(AnimationResourceMetadata.SERIALIZER));
             var ids = new ArrayList<Identifier>();
             for (var source : sources.subList(1, sources.size())) {
                 try (var sprite = source.apply(opener)) {
@@ -440,7 +493,7 @@ class CitRulesTest extends CitTestSupport {
             }
             var sources = AtlasLoader.of(manager, Identifier.ofVanilla("blocks")).loadSources(manager);
             assertEquals(2, sources.size()); // missing sprite and the CIT
-            try (var sprite = sources.getLast().apply(SpriteOpener.create(List.of()))) {
+            try (var sprite = sources.getLast().apply(SpriteOpener.create(Set.of()))) {
                 assertNotNull(sprite);
                 assertEquals(Identifier.ofVanilla("optifine/cit/tools/pickaxe"), sprite.getId());
                 assertEquals(16, sprite.getWidth());
@@ -486,7 +539,7 @@ class CitRulesTest extends CitTestSupport {
     }
 
     private ReferencedModelsCollector collect(ResourceManager manager, Map<Identifier, UnbakedModel> extra) throws Exception {
-        var plugins = ModelLoadingPluginManager.preparePlugins(manager, Runnable::run).join();
+        var plugins = ModelLoadingPluginManager.preparePlugins(new ResourceReloader.Store(manager), Runnable::run).join();
         var dispatcher = new ModelLoadingEventDispatcher(plugins);
         ModelLoadingEventDispatcher.CURRENT.set(dispatcher);
         Map<Identifier, UnbakedModel> vanilla = new HashMap<>(extra);
@@ -580,10 +633,10 @@ class CitRulesTest extends CitTestSupport {
                 assertEquals(Identifier.ofVanilla("optifine/cit/drawn"), layers.get("layer1").getTextureId());
 
                 var itemId = Identifier.ofVanilla("bow");
-                var baker = new ModelBaker(LoadedEntityModels.EMPTY, Map.of(),
+                var baker = new ModelBaker(LoadedEntityModels.EMPTY, null, null, Map.of(),
                         Map.of(itemId, new ItemAsset(vanillaDrawn, ItemAsset.Properties.DEFAULT)), models, collector.getMissingModel());
                 try (var image = new SpriteContents(Identifier.ofVanilla("test"), new SpriteDimensions(1, 1),
-                        new NativeImage(1, 1, true), ResourceMetadata.NONE)) {
+                        new NativeImage(1, 1, true))) {
                     Identifier atlas = Identifier.ofVanilla("test_atlas");
                     Sprite sprite = new Sprite(atlas, image, 1, 1, 0, 0) {};
                     Sprite replacement = new Sprite(atlas, image, 1, 1, 0, 0) {};

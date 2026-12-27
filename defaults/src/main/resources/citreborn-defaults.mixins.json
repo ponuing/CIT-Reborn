@@ -11,7 +11,7 @@
     "types.enchantment.EquipmentRendererMixin",
     "types.enchantment.ItemModelManagerMixin",
     "types.enchantment.ItemRenderStateMixin",
-    "types.enchantment.ItemRendererMixin",
+    "types.enchantment.ItemQueueMixin",
     "types.enchantment.ItemStackMixin",
     "types.enchantment.MinecraftClientMixin",
     "types.enchantment.MultiPhaseMixin",

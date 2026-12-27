@@ -6,17 +6,19 @@ import net.minecraft.component.type.AttributeModifierSlot;
 import net.minecraft.component.type.BlockPredicatesComponent;
 import net.minecraft.component.type.FireworkExplosionComponent;
 import net.minecraft.component.type.ItemEnchantmentsComponent;
+import net.minecraft.component.type.ProfileComponent;
 import net.minecraft.datafixer.fix.BannerPatternFormatFix;
+import net.minecraft.entity.TypedEntityData;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.SpawnEggItem;
 import net.minecraft.nbt.*;
 import net.minecraft.predicate.StatePredicate;
 import net.minecraft.registry.Registries;
+import net.minecraft.registry.Registry;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.text.Text;
 import net.minecraft.text.TextCodecs;
 import net.minecraft.util.Identifier;
-import net.minecraft.util.Uuids;
 import net.minecraft.world.World;
 
 import java.util.List;
@@ -343,10 +345,13 @@ public final class LegacyItemTag {
         if (profile == null)
             return;
         var owner = new NbtCompound();
-        profile.name().ifPresent(name -> owner.putString("Name", name));
-        profile.uuid().ifPresent(id -> owner.putIntArray("Id", Uuids.toIntArray(id)));
+        profile.getName().ifPresent(name -> owner.putString("Name", name));
+        // getGameProfile() invents an offline UUID for name-only heads.
+        ProfileComponent.CODEC.encodeStart(NbtOps.INSTANCE, profile).result()
+                .flatMap(NbtElement::asCompound).flatMap(nbt -> nbt.getIntArray("id"))
+                .ifPresent(id -> owner.putIntArray("Id", id));
         var properties = new NbtCompound();
-        profile.properties().asMap().forEach((name, values) -> {
+        profile.getGameProfile().properties().asMap().forEach((name, values) -> {
             var list = new NbtList();
             for (var property : values) {
                 var value = new NbtCompound();
@@ -362,6 +367,14 @@ public final class LegacyItemTag {
         tag.put("SkullOwner", owner);
     }
 
+    private static <T> NbtCompound withId(TypedEntityData<T> data, Registry<T> registry) {
+        var tag = data.copyNbtWithoutId();
+        var id = registry.getId(data.getType());
+        if (id != null)
+            tag.putString("id", id.toString());
+        return tag;
+    }
+
     private static void blocks(NbtCompound tag, ItemStack stack, World world, boolean raw) {
         predicates(tag, "CanDestroy", stack.get(CAN_BREAK));
         predicates(tag, "CanPlaceOn", stack.get(CAN_PLACE_ON));
@@ -374,7 +387,7 @@ public final class LegacyItemTag {
         }
         var entity = stack.get(ENTITY_DATA);
         if (entity != null)
-            tag.put("EntityTag", entity.copyNbt());
+            tag.put("EntityTag", withId(entity, Registries.ENTITY_TYPE));
         if (stack.getItem() instanceof SpawnEggItem) {
             var data = tag.getCompoundOrEmpty("EntityTag");
             Identifier type = LegacySpawnEggs.type(stack.getItem());
@@ -395,7 +408,7 @@ public final class LegacyItemTag {
         var data = stack.get(BLOCK_ENTITY_DATA);
         var block = tag.getCompoundOrEmpty("BlockEntityTag");
         if (data != null)
-            block.copyFrom(data.copyNbt());
+            block.copyFrom(withId(data, Registries.BLOCK_ENTITY_TYPE));
         if (block.get("front_text") instanceof NbtCompound front) {
             signLines(block, front, "messages", "Text", world, raw);
             signLines(block, front, "filtered_messages", "FilteredText", world, raw);
@@ -409,7 +422,7 @@ public final class LegacyItemTag {
             for (var bee : bees.bees()) {
                 var record = new NbtCompound();
                 var old = new NbtCompound();
-                record.put("entity_data", bee.entityData().copyNbt());
+                record.put("entity_data", withId(bee.entityData(), Registries.ENTITY_TYPE));
                 record.putInt("ticks_in_hive", bee.ticksInHive());
                 record.putInt("min_ticks_in_hive", bee.minTicksInHive());
                 old.put("EntityData", record.get("entity_data"));
