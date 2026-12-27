@@ -159,9 +159,8 @@ public final class LegacyNbtUtils {
             return null;
         }
         for (String key : keys) {
-            if (compound.contains(key, NbtElement.STRING_TYPE)) {
-                return compound.getString(key);
-            }
+            if (compound.get(key) instanceof NbtString string)
+                return string.value();
         }
         return null;
     }

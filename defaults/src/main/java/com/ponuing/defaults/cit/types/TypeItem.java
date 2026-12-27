@@ -10,13 +10,16 @@ import com.ponuing.pack.format.PropertyGroup;
 import com.ponuing.pack.format.PropertyKey;
 import com.ponuing.pack.format.PropertyValue;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
-import net.minecraft.client.render.model.BakedModel;
+import net.minecraft.client.render.item.model.ItemModel;
+import net.minecraft.client.render.item.tint.TintSource;
+import net.minecraft.client.render.model.UnbakedModel;
 import net.minecraft.item.Item;
 import net.minecraft.item.Items;
 import net.minecraft.resource.ResourceManager;
 import net.minecraft.util.Identifier;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
@@ -28,8 +31,9 @@ public class TypeItem extends CITType {
     private final Map<Identifier, Identifier> models = new LinkedHashMap<>();
     private final Map<String, Identifier> textures = new LinkedHashMap<>();
 
-    public BakedModel bakedModel;
-    private final Map<Identifier, BakedModel> variants = new HashMap<>();
+    boolean hasVariants;
+    private volatile CitItemModel bakedModel;
+    private final Map<Identifier, CitItemModel> variants = new ConcurrentHashMap<>();
 
     @Override
     public Set<PropertyKey> typeProperties() {
@@ -118,22 +122,21 @@ public class TypeItem extends CITType {
         return models.isEmpty();
     }
 
-    public BakedModel getItemModel(CITContext context, int seed) {
-        // Let vanilla select the active variant first.
-        return variants.isEmpty() || CONTAINER.vanillaVariants.isEmpty() ? bakedModel : null;
+    public ItemModel getItemModel() {
+        return variants.isEmpty() ? bakedModel : null;
     }
 
-    public BakedModel selectVariant(Identifier vanillaId, BakedModel original) {
-        if (variants.isEmpty())
-            return original;
-        return variants.getOrDefault(vanillaId, bakedModel != null ? bakedModel : original);
+    public ItemModel selectVariant(Identifier id, List<TintSource> tints, ItemModel original) {
+        CitItemModel model = variants.getOrDefault(id, bakedModel);
+        return model == null ? original : model.withTints(tints);
     }
 
-    void link(Identifier variant, BakedModel baked) {
+    CitItemModel link(Identifier variant, CitItemModel baked) {
         if (variant == null)
             bakedModel = baked;
         else
             variants.put(variant, baked);
+        return baked;
     }
 
     public static class Container extends CITTypeContainer<TypeItem> {
@@ -143,7 +146,8 @@ public class TypeItem extends CITType {
 
         public final Set<CIT<TypeItem>> loaded = new LinkedHashSet<>();
         public final Map<Item, Set<CIT<TypeItem>>> loadedTyped = new IdentityHashMap<>();
-        public final Map<BakedModel, Identifier> vanillaVariants = new IdentityHashMap<>();
+        private final Set<Item> variantItems = Collections.newSetFromMap(new IdentityHashMap<>());
+        private Map<Identifier, UnbakedModel> unbaked = Map.of();
         private CitItemModels prepared;
         private Map<Identifier, Identifier> extraSprites;
 
@@ -220,7 +224,11 @@ public class TypeItem extends CITType {
 
         @Override
         public synchronized void loadModels(ResourceManager resources, ModelLoadingPlugin.Context context) {
-            prepareModels(resources).register(context, vanillaVariants);
+            unbaked = prepareModels(resources).register(context);
+            loadedTyped.forEach((item, rules) -> {
+                if (rules.stream().anyMatch(rule -> rule.type.hasVariants))
+                    variantItems.add(item);
+            });
             prepared = null;
         }
 
@@ -230,7 +238,32 @@ public class TypeItem extends CITType {
             extraSprites = null;
             loaded.clear();
             loadedTyped.clear();
-            vanillaVariants.clear();
+            unbaked = Map.of();
+            variantItems.clear();
+        }
+
+        // Fabric skips models outside models/.
+        public synchronized Map<Identifier, UnbakedModel> withModels(Map<Identifier, UnbakedModel> vanilla) {
+            if (unbaked.isEmpty())
+                return vanilla;
+            var models = new HashMap<>(vanilla);
+            models.putAll(unbaked);
+            unbaked = Map.of();
+            return models;
+        }
+
+        public ItemModel wrapVariant(Identifier id, List<TintSource> tints, ItemModel original) {
+            if (variantItems.isEmpty())
+                return original;
+            return (state, stack, manager, mode, world, entity, seed) -> {
+                ItemModel model = original;
+                if (active() && variantItems.contains(stack.getItem())) {
+                    var rule = getCIT(new CITContext(stack, world, entity, mode), seed);
+                    if (rule != null)
+                        model = rule.type.selectVariant(id, tints, original);
+                }
+                model.update(state, stack, manager, mode, world, entity, seed);
+            };
         }
 
         public CIT<TypeItem> getCIT(CITContext context, int seed) {

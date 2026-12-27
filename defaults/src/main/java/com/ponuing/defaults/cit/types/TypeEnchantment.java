@@ -1,6 +1,12 @@
 package com.ponuing.defaults.cit.types;
 
+import com.mojang.blaze3d.opengl.GlConst;
+import com.mojang.blaze3d.pipeline.BlendFunction;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.platform.DestFactor;
+import com.mojang.blaze3d.platform.SourceFactor;
 import com.mojang.blaze3d.systems.RenderSystem;
+import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.*;
 import net.minecraft.client.util.*;
@@ -9,7 +15,6 @@ import net.minecraft.util.Identifier;
 import net.minecraft.util.TriState;
 import net.minecraft.util.Util;
 import org.joml.Matrix4f;
-import org.lwjgl.opengl.GL11;
 import com.ponuing.api.CITGlobalProperties;
 import com.ponuing.api.CITTypeContainer;
 import com.ponuing.cit.*;
@@ -23,10 +28,7 @@ import com.ponuing.util.logic.Loops;
 
 import java.lang.ref.WeakReference;
 import java.util.*;
-import java.util.function.Consumer;
-
-import static com.mojang.blaze3d.systems.RenderSystem.*;
-import static org.lwjgl.opengl.GL11.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class TypeEnchantment extends CITType {
     public static final Container CONTAINER = new Container();
@@ -286,90 +288,38 @@ public class TypeEnchantment extends CITType {
     }
     
     public enum GlintRenderLayer {
-        ARMOR_ENTITY_GLINT("armor_entity_glint", 0.16f, layer -> layer
-                .program(RenderPhaseAccessor.ARMOR_ENTITY_GLINT_SHADER())
-                .writeMaskState(RenderPhaseAccessor.COLOR_MASK())
-                .cull(RenderPhaseAccessor.DISABLE_CULLING())
-                .depthTest(RenderPhaseAccessor.EQUAL_DEPTH_TEST())
-                .layering(RenderPhaseAccessor.VIEW_OFFSET_Z_LAYERING())),
-        GLINT_TRANSLUCENT("glint_translucent", 8f, layer -> layer
-                .program(RenderPhaseAccessor.TRANSLUCENT_GLINT_SHADER())
-                .writeMaskState(RenderPhaseAccessor.COLOR_MASK())
-                .cull(RenderPhaseAccessor.DISABLE_CULLING())
-                .depthTest(RenderPhaseAccessor.EQUAL_DEPTH_TEST())
-                .target(RenderPhaseAccessor.ITEM_ENTITY_TARGET())),
-        GLINT("glint", 8f, layer -> layer
-                .program(RenderPhaseAccessor.GLINT_SHADER())
-                .writeMaskState(RenderPhaseAccessor.COLOR_MASK())
-                .cull(RenderPhaseAccessor.DISABLE_CULLING())
-                .depthTest(RenderPhaseAccessor.EQUAL_DEPTH_TEST())),
-        ENTITY_GLINT("entity_glint", 0.16f, layer -> layer
-                .program(RenderPhaseAccessor.ENTITY_GLINT_SHADER())
-                .writeMaskState(RenderPhaseAccessor.COLOR_MASK())
-                .cull(RenderPhaseAccessor.DISABLE_CULLING())
-                .depthTest(RenderPhaseAccessor.EQUAL_DEPTH_TEST())
-                .target(RenderPhaseAccessor.ITEM_ENTITY_TARGET())),
-        DIRECT_ENTITY_GLINT("entity_glint_direct", 0.16f, layer -> layer
-                .program(RenderPhaseAccessor.DIRECT_ENTITY_GLINT_SHADER())
-                .writeMaskState(RenderPhaseAccessor.COLOR_MASK())
-                .cull(RenderPhaseAccessor.DISABLE_CULLING())
-                .depthTest(RenderPhaseAccessor.EQUAL_DEPTH_TEST()));
+        ARMOR_ENTITY_GLINT("armor_entity_glint", 0.16f),
+        GLINT_TRANSLUCENT("glint_translucent", 8f),
+        GLINT("glint", 8f),
+        ENTITY_GLINT("entity_glint", 0.16f);
 
         public final String name;
-        private final Consumer<RenderLayer.MultiPhaseParameters.Builder> setup;
         private final float scale;
 
-        GlintRenderLayer(String name, float scale, Consumer<RenderLayer.MultiPhaseParameters.Builder> setup) {
+        GlintRenderLayer(String name, float scale) {
             this.name = name;
             this.scale = scale;
-            this.setup = setup;
         }
 
-        public RenderLayer build(TypeEnchantment enchantment, Identifier propertiesIdentifier) {
-            class Texturing implements Runnable {
-                private final float speed, rotation, r, g, b, a;
-                private final MergeMethodIntensity methodIntensity;
+        public RenderLayer build(TypeEnchantment effect, Identifier id) {
+            var texture = new RenderPhase.Texture(effect.texture, effect.blur ? TriState.TRUE : TriState.FALSE, false);
+            var texturing = new RenderPhase.Texturing("citreborn_glint", () -> {
+                float time = Util.getMeasuringTimeMs() * CITRebornDefaultsConfig.INSTANCE.type_enchantment_scroll_multiplier * effect.speed;
+                float x = time % 110000f / 110000f;
+                float y = time % 30000f / 30000f;
+                RenderSystem.setTextureMatrix(new Matrix4f().translation(-x, y, 0).rotateZ(effect.rotation).scale(scale));
+                RenderSystem.setShaderColor(effect.r, effect.g, effect.b, effect.a * effect.methodIntensity.intensity);
+            }, () -> {
+                RenderSystem.resetTextureMatrix();
+                RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+            });
 
-                Texturing(float speed, float rotation, float r, float g, float b, float a, MergeMethodIntensity methodIntensity) {
-                    this.speed = speed;
-                    this.rotation = rotation;
-                    this.r = r;
-                    this.g = g;
-                    this.b = b;
-                    this.a = a;
-                    this.methodIntensity = methodIntensity;
-                }
-
-                @Override
-                public void run() {
-                    float l = Util.getMeasuringTimeMs() * CITRebornDefaultsConfig.INSTANCE.type_enchantment_scroll_multiplier * speed;
-                    float x = (l % 110000f) / 110000f;
-                    float y = (l % 30000f) / 30000f;
-                    setTextureMatrix(new Matrix4f()
-                            .translation(-x, y, 0.0f)
-                            .rotateZ(rotation)
-                            .scale(scale));
-
-                    setShaderColor(r, g, b, a * methodIntensity.intensity);
-                }
-            }
-
-            RenderLayer.MultiPhaseParameters.Builder layer = RenderLayer.MultiPhaseParameters.builder()
-                    .texture(new RenderPhase.Texture(enchantment.texture, enchantment.blur ? TriState.TRUE : TriState.FALSE, false))
-                    .texturing(new RenderPhase.Texturing("CITReborn_glint_texturing", new Texturing(enchantment.speed, enchantment.rotation, enchantment.r, enchantment.g, enchantment.b, enchantment.a, enchantment.methodIntensity), () -> {
-                        RenderSystem.resetTextureMatrix();
-
-                        setShaderColor(1f, 1f, 1f, 1f);
-                    }))
-                    .transparency(enchantment.blend);
-
-            this.setup.accept(layer);
-
-            return RenderLayer.of("citresewn:enchantment_" + this.name + ":" + propertiesIdentifier.toString(),
-                    VertexFormats.POSITION_TEXTURE,
-                    VertexFormat.DrawMode.QUADS,
-                    256,
-                    layer.build(false));
+            var layer = RenderLayer.MultiPhaseParameters.builder().texture(texture).texturing(texturing);
+            if (this == ARMOR_ENTITY_GLINT)
+                layer.layering(RenderPhaseAccessor.VIEW_OFFSET_Z_LAYERING());
+            if (this == GLINT_TRANSLUCENT)
+                layer.target(RenderPhaseAccessor.ITEM_ENTITY_TARGET());
+            return RenderLayer.of("citresewn:enchantment_" + name + ":" + id, 1536, effect.blend.pipeline(), layer.build(false));
         }
 
         public VertexConsumer tryApply(VertexConsumer base, RenderLayer baseLayer, VertexConsumerProvider provider) {
@@ -473,86 +423,72 @@ public class TypeEnchantment extends CITType {
         }
     }
 
-    public static class Blend extends RenderPhase.Transparency {
-        private final int src, dst, srcAlpha, dstAlpha;
+    public record Blend(BlendFunction function) {
+        private static final Map<Blend, RenderPipeline> PIPELINES = new ConcurrentHashMap<>();
+        private static final Map<String, Blend> NAMED = Map.of(
+                "replace", new Blend(null),
+                "glint", new Blend(SourceFactor.SRC_COLOR, DestFactor.ONE),
+                "alpha", new Blend(SourceFactor.SRC_ALPHA, DestFactor.ONE_MINUS_SRC_ALPHA),
+                "add", new Blend(SourceFactor.SRC_ALPHA, DestFactor.ONE),
+                "subtract", new Blend(SourceFactor.ONE_MINUS_DST_COLOR, DestFactor.ZERO),
+                "multiply", new Blend(SourceFactor.DST_COLOR, DestFactor.ONE_MINUS_SRC_ALPHA),
+                "dodge", new Blend(SourceFactor.ONE, DestFactor.ONE),
+                "burn", new Blend(SourceFactor.ZERO, DestFactor.ONE_MINUS_SRC_COLOR),
+                "screen", new Blend(SourceFactor.ONE, DestFactor.ONE_MINUS_SRC_COLOR),
+                "overlay", new Blend(SourceFactor.DST_COLOR, DestFactor.SRC_COLOR));
 
-        private Blend(String name, int src, int dst, int srcAlpha, int dstAlpha) {
-            super(name + "_glint_transparency", null, null);
-            this.src = src;
-            this.dst = dst;
-            this.srcAlpha = srcAlpha;
-            this.dstAlpha = dstAlpha;
+        private Blend(SourceFactor src, DestFactor dst) {
+            this(new BlendFunction(src, dst, SourceFactor.ZERO, DestFactor.ONE));
         }
 
-        private Blend(String name, int src, int dst) {
-            this(name, src, dst, GL_ZERO, GL_ONE);
+        public static Blend getBlend(String value) {
+            Blend named = NAMED.get(value.strip().toLowerCase(Locale.ROOT));
+            if (named != null)
+                return named;
+
+            String[] parts = value.strip().split("[\\s\\p{Zs}]+");
+            if (parts.length != 2 && parts.length != 4)
+                throw new IllegalArgumentException("Expected two or four blend factors");
+            SourceFactor src = SourceFactor.valueOf(factor(parts[0]));
+            DestFactor dst = DestFactor.valueOf(factor(parts[1]));
+            if (parts.length == 2)
+                return new Blend(src, dst);
+            return new Blend(new BlendFunction(src, dst,
+                    SourceFactor.valueOf(factor(parts[2])), DestFactor.valueOf(factor(parts[3]))));
         }
 
-        @Override
-        public void startDrawing() {
-            enableBlend();
-            blendFuncSeparate(src, dst, srcAlpha, dstAlpha);
+        private static String factor(String value) {
+            if (value.startsWith("GL_"))
+                return value.substring(3);
+            int code = value.startsWith("0x") ? Integer.parseInt(value.substring(2), 16) : Integer.parseInt(value);
+            for (var factor : SourceFactor.values())
+                if (GlConst.toGl(factor) == code)
+                    return factor.name();
+            throw new IllegalArgumentException("Unknown blend factor " + value);
         }
 
-        @Override
-        public void endDrawing() {
-            defaultBlendFunc();
-            disableBlend();
+        RenderPipeline pipeline() {
+            return PIPELINES.computeIfAbsent(this, Blend::build);
         }
 
-        public static Blend getBlend(String blendString) throws Exception {
-            try { //check named blending function
-                return Named.valueOf(blendString.toUpperCase(Locale.ENGLISH)).blend;
-            } catch (IllegalArgumentException ignored) { // create custom blending function
-                String[] split = blendString.strip().split("[\\s\\p{Zs}]+");
-                int src, dst, srcAlpha, dstAlpha;
-                if (split.length == 2) {
-                    src = parseGLConstant(split[0]);
-                    dst = parseGLConstant(split[1]);
-                    srcAlpha = GL_ZERO;
-                    dstAlpha = GL_ONE;
-                } else if (split.length == 4) {
-                    src = parseGLConstant(split[0]);
-                    dst = parseGLConstant(split[1]);
-                    srcAlpha = parseGLConstant(split[2]);
-                    dstAlpha = parseGLConstant(split[3]);
-                } else
-                    throw new Exception();
-
-                return new Blend("custom_" + src + "_" + dst + "_" + srcAlpha + "_" + dstAlpha, src, dst, srcAlpha, dstAlpha);
-            }
-        }
-
-        private enum Named {
-            REPLACE(new Blend("replace", 0, 0) {
-                @Override
-                public void startDrawing() {
-                    disableBlend();
-                }
-            }),
-            GLINT(new Blend("glint", GL_SRC_COLOR, GL_ONE)),
-            ALPHA(new Blend("alpha", GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)),
-            ADD(new Blend("add", GL_SRC_ALPHA, GL_ONE)),
-            SUBTRACT(new Blend("subtract", GL_ONE_MINUS_DST_COLOR, GL_ZERO)),
-            MULTIPLY(new Blend("multiply", GL_DST_COLOR, GL_ONE_MINUS_SRC_ALPHA)),
-            DODGE(new Blend("dodge", GL_ONE, GL_ONE)),
-            BURN(new Blend("burn", GL_ZERO, GL_ONE_MINUS_SRC_COLOR)),
-            SCREEN(new Blend("screen", GL_ONE, GL_ONE_MINUS_SRC_COLOR)),
-            OVERLAY(new Blend("overlay", GL_DST_COLOR, GL_SRC_COLOR));
-
-            public final Blend blend;
-
-            Named(Blend blend) {
-                this.blend = blend;
-            }
-        }
-
-        private static int parseGLConstant(String s) throws Exception {
-            try {
-                return GL11.class.getDeclaredField(s).getInt(null);
-            } catch (NoSuchFieldException ignored) { }
-
-            return s.startsWith("0x") ? Integer.parseInt(s.substring(2), 16) : Integer.parseInt(s);
+        private RenderPipeline build() {
+            var glint = RenderPipelines.GLINT;
+            String name = function == null ? "replace" : GlConst.toGl(function.sourceColor()) + "_"
+                    + GlConst.toGl(function.destColor()) + "_" + GlConst.toGl(function.sourceAlpha()) + "_"
+                    + GlConst.toGl(function.destAlpha());
+            var builder = RenderPipeline.builder()
+                    .withLocation(Identifier.of("citreborn", "pipeline/glint/" + name))
+                    .withVertexShader(glint.getVertexShader())
+                    .withFragmentShader(glint.getFragmentShader())
+                    .withVertexFormat(glint.getVertexFormat(), glint.getVertexFormatMode())
+                    .withDepthTestFunction(glint.getDepthTestFunction())
+                    .withDepthWrite(glint.isWriteDepth())
+                    .withCull(glint.isCull());
+            glint.getSamplers().forEach(builder::withSampler);
+            glint.getUniforms().forEach(uniform -> builder.withUniform(uniform.name(), uniform.type()));
+            if (function != null)
+                builder.withBlend(function);
+            return builder.build();
         }
     }
 

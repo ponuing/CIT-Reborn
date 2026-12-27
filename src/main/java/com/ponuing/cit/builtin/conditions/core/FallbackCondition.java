@@ -2,7 +2,6 @@ package com.ponuing.cit.builtin.conditions.core;
 
 import net.minecraft.util.Identifier;
 import com.ponuing.api.CITConditionContainer;
-import com.ponuing.api.CITGlobalProperties;
 import com.ponuing.cit.CIT;
 import com.ponuing.cit.builtin.conditions.IdentifierCondition;
 import com.ponuing.pack.format.PropertyValue;

@@ -3,7 +3,7 @@ package com.ponuing.config;
 import com.ponuing.mixin.broken_paths.*;
 import com.ponuing.pack.PackParser;
 import net.minecraft.util.Identifier;
-import net.minecraft.util.PathUtil;
+import net.minecraft.util.path.PathUtil;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
 /**
  * Optional support for legacy pack paths rejected by {@link Identifier}.
  * @see CITRebornConfig#broken_paths
- * @see CITRebornMixinConfiguration#broken_paths
+ * @see CITRebornMixinConfiguration
  * @see ReloadableResourceManagerImplMixin
  * @see IdentifierMixin
  * @see DirectoryResourcePackMixin

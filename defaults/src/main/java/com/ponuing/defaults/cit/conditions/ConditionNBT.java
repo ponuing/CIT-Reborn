@@ -1,6 +1,5 @@
 package com.ponuing.defaults.cit.conditions;
 
-import com.mojang.brigadier.StringReader;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 import net.minecraft.component.DataComponentTypes;
@@ -151,11 +150,7 @@ public class ConditionNBT extends CITCondition {
             matchShort = NbtShort.of(Short.parseShort(nbtValue));
         } catch (Exception ignored) { }
         try {
-            var input = new StringReader(nbtValue);
-            var parsed = new StringNbtReader(input).parseElement();
-            input.skipWhitespace();
-            if (!input.canRead())
-                matchElement = parsed;
+            matchElement = StringNbtReader.fromOps(NbtOps.INSTANCE).read(nbtValue);
         } catch (Exception ignored) { }
     }
 
@@ -281,7 +276,7 @@ public class ConditionNBT extends CITCondition {
                 for (String key : compound.getKeys())
                     if (testEntry(compound.get(key), pathIndex, context))
                         return true;
-            } else if (element instanceof AbstractNbtList<?> list) {
+            } else if (element instanceof AbstractNbtList list) {
                 for (NbtElement subElement : list)
                     if (testEntry(subElement, pathIndex, context))
                         return true;
@@ -289,13 +284,15 @@ public class ConditionNBT extends CITCondition {
         } else {
             if (element instanceof NbtCompound compound)
                 return testPath(compound.get(path), pathIndex + 1, context);
-            else if (element instanceof AbstractNbtList<?> list) {
+            else if (element instanceof AbstractNbtList list) {
                 if (path.equals("count"))
                     return testPath(NbtInt.of(list.size()), pathIndex + 1, context);
 
                 try {
-                    return testPath(list.get(Integer.parseInt(path)), pathIndex + 1, context);
-                } catch (NumberFormatException | IndexOutOfBoundsException ignored) { }
+                    int index = Integer.parseInt(path);
+                    // Unmapped AbstractNbtList.get(int).
+                    return index >= 0 && index < list.size() && testPath(list.method_10534(index), pathIndex + 1, context);
+                } catch (NumberFormatException ignored) { }
             }
         }
 
@@ -308,7 +305,7 @@ public class ConditionNBT extends CITCondition {
         if (existence)
             return true;
         if (enchantmentId && element instanceof NbtString string) {
-            Identifier id = Identifier.tryParse(string.asString());
+            Identifier id = Identifier.tryParse(string.value());
             if (LegacyNbtUtils.SWEEPING_EDGE.equals(id) && testString(LegacyNbtUtils.SWEEPING.toString(), null, context))
                 return true;
             // StoredEnchantments kept its name when IDs changed from shorts to strings.
@@ -319,18 +316,18 @@ public class ConditionNBT extends CITCondition {
             }
         }
         if (entityId && element instanceof NbtString string) {
-            String name = LegacySpawnEggs.oldName(string.asString());
+            String name = LegacySpawnEggs.oldName(string.value());
             if (name != null && testString(name, null, context))
                 return true;
         }
         if (intervals != null)
             return element instanceof AbstractNbtNumber number ? inRange(number.doubleValue())
-                    : element instanceof NbtString string && LegacyNbtUtils.parseIntFlexible(string.asString()).filter(this::inRange).isPresent();
+                    : element instanceof NbtString string && LegacyNbtUtils.parseIntFlexible(string.value()).filter(this::inRange).isPresent();
         if (raw)
             return matchString.matches(element.toString());
         try {
             if (element instanceof NbtString nbtString)
-                return testString(nbtString.asString(), null, context);
+                return testString(nbtString.value(), null, context);
             else if (element instanceof NbtInt nbtInt && matchInteger != null)
                 return nbtInt.equals(matchInteger);
             else if (element instanceof NbtByte nbtByte && matchByte != null)
@@ -343,7 +340,7 @@ public class ConditionNBT extends CITCondition {
                 return nbtLong.equals(matchLong);
             else if (element instanceof NbtShort nbtShort && matchShort != null)
                 return nbtShort.equals(matchShort);
-            else if ((element instanceof NbtCompound || element instanceof AbstractNbtList<?>) && matchElement != null)
+            else if ((element instanceof NbtCompound || element instanceof AbstractNbtList) && matchElement != null)
                 return NbtHelper.matches(matchElement, element, true);
 
             if (element instanceof AbstractNbtNumber nbtNumber)

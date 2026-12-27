@@ -35,8 +35,10 @@ import net.minecraft.text.Text;
 import net.minecraft.util.DyeColor;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.Unit;
 import org.junit.jupiter.api.Test;
 
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -67,13 +69,23 @@ class LegacyNbtTest extends CitTestSupport {
         var destroy = BlockPredicate.Builder.create().blocks(Registries.BLOCK, Blocks.DIRT, Blocks.GRASS_BLOCK).build();
         var place = BlockPredicate.Builder.create().blocks(Registries.BLOCK, Blocks.OAK_LOG)
                 .state(StatePredicate.Builder.create().exactMatch(Properties.AXIS, "x")).build();
-        stack.set(DataComponentTypes.CAN_BREAK, new BlockPredicatesChecker(List.of(destroy), false));
-        stack.set(DataComponentTypes.CAN_PLACE_ON, new BlockPredicatesChecker(List.of(place), true));
+        stack.set(DataComponentTypes.CAN_BREAK, new BlockPredicatesChecker(List.of(destroy)));
+        stack.set(DataComponentTypes.TOOLTIP_DISPLAY, TooltipDisplayComponent.DEFAULT.with(DataComponentTypes.CAN_BREAK, true));
+        stack.set(DataComponentTypes.CAN_PLACE_ON, new BlockPredicatesChecker(List.of(place)));
         assertTrue(matches("nbt.CanDestroy.count=2", stack));
         assertTrue(matches("nbt.CanDestroy.*=minecraft:grass_block", stack));
         assertTrue(matches("nbt.CanPlaceOn.0=minecraft:oak_log[axis=x]", stack));
         assertFalse(matches("nbt.CanPlaceOn.0=minecraft:oak_log[axis=z]", stack));
         assertTrue(matches("nbt.HideFlags=8", stack));
+        assertTrue(matches("components.can_break.predicates.count=1", stack));
+        assertTrue(matches("components.can_break.predicates.0.blocks.*=minecraft:grass_block", stack));
+        assertTrue(matches("components.can_place_on.predicates.*.state.axis=x", stack));
+        assertTrue(matches("components.can_place_on.state.axis=x", stack));
+        assertFalse(matches("components.can_place_on.predicates.1.state.axis=x", stack));
+        stack.set(DataComponentTypes.CAN_BREAK, new BlockPredicatesChecker(List.of(destroy, place)));
+        assertTrue(matches("components.can_break.1.state.axis=x", stack));
+        assertTrue(matches("components.can_break.predicates.1.state.axis=x", stack));
+        assertTrue(matches("components.can_break.predicates.count=2", stack));
     }
 
     @Test
@@ -149,12 +161,18 @@ class LegacyNbtTest extends CitTestSupport {
         builder.add(enchantments.getOrThrow(Enchantments.SHARPNESS), 5);
         var sword = new ItemStack(Items.DIAMOND_SWORD);
         assertTrue(matches("nbt.Enchantments=exists:false", sword));
-        sword.set(DataComponentTypes.ENCHANTMENTS, builder.build().withShowInTooltip(false));
-        sword.set(DataComponentTypes.UNBREAKABLE, new UnbreakableComponent(false));
+        sword.set(DataComponentTypes.ENCHANTMENTS, builder.build());
+        sword.set(DataComponentTypes.UNBREAKABLE, Unit.INSTANCE);
+        sword.set(DataComponentTypes.TOOLTIP_DISPLAY, TooltipDisplayComponent.DEFAULT
+                .with(DataComponentTypes.ENCHANTMENTS, true).with(DataComponentTypes.UNBREAKABLE, true));
         sword.set(DataComponentTypes.REPAIR_COST, 7);
         sword.setDamage(42);
         assertTrue(matches("nbt.Enchantments.*.id=minecraft:sharpness", sword));
         assertTrue(matches("components.enchantments.levels.~sharpness=5", sword));
+        assertTrue(matches("components.enchantments.~sharpness=5", sword));
+        assertFalse(matches("components.enchantments.~mending=5", sword));
+        assertTrue(matches("components.enchantments.show_in_tooltip=false", sword));
+        assertTrue(matches("components.tooltip_display.hidden_components.*=minecraft:unbreakable", sword));
         assertFalse(matches("component.enchantments.levels.~mending=5", sword));
         assertTrue(matches("nbt.Enchantments.0.lvl=5s", sword));
         assertTrue(matches("nbt.ench.0.id=16", sword));
@@ -175,6 +193,30 @@ class LegacyNbtTest extends CitTestSupport {
     }
 
     @Test
+    void testTooltipFlags() throws Exception {
+        var stack = new ItemStack(Items.POTION);
+        assertTrue(matches("nbt.HideFlags=exists:false", stack));
+        assertFalse(matches("components.hide_tooltip=exists:true", stack));
+        var tooltip = TooltipDisplayComponent.DEFAULT.with(DataComponentTypes.POTION_CONTENTS, true);
+        stack.set(DataComponentTypes.TOOLTIP_DISPLAY, tooltip);
+        assertTrue(matches("nbt.HideFlags=32", stack));
+        assertTrue(matches("components.hide_additional_tooltip=exists:true", stack));
+        assertFalse(matches("components.hide_tooltip=exists:true", stack));
+
+        for (var type : List.of(DataComponentTypes.ENCHANTMENTS, DataComponentTypes.ATTRIBUTE_MODIFIERS,
+                DataComponentTypes.UNBREAKABLE, DataComponentTypes.CAN_BREAK, DataComponentTypes.CAN_PLACE_ON,
+                DataComponentTypes.DYED_COLOR, DataComponentTypes.TRIM))
+            tooltip = tooltip.with(type, true);
+        stack.set(DataComponentTypes.TOOLTIP_DISPLAY, tooltip);
+        assertTrue(matches("nbt.HideFlags=255", stack));
+        stack.set(DataComponentTypes.TOOLTIP_DISPLAY, new TooltipDisplayComponent(true, new LinkedHashSet<>()));
+        assertTrue(matches("components.hide_tooltip=exists:true", stack));
+        assertTrue(matches("components.tooltip_display.hide_tooltip=true", stack));
+        assertTrue(matches("components.hide_additional_tooltip=exists:false", stack));
+        assertTrue(matches("nbt.HideFlags=exists:false", stack));
+    }
+
+    @Test
     void testAttributes() throws Exception {
         var tool = new ItemStack(Items.DIAMOND_SWORD);
         assertTrue(matches("nbt.AttributeModifiers=exists:false", tool));
@@ -185,6 +227,8 @@ class LegacyNbtTest extends CitTestSupport {
         assertTrue(matches("nbt.AttributeModifiers.0.Slot=mainhand", tool));
         assertTrue(matches("nbt.AttributeModifiers.*.Amount=4.5", tool));
         assertTrue(matches("nbt.AttributeModifiers.*.Operation=0", tool));
+        assertTrue(matches("components.attribute_modifiers.0.amount=4.5", tool));
+        assertTrue(matches("components.attribute_modifiers.modifiers.0.amount=4.5", tool));
     }
 
     @Test
@@ -264,6 +308,10 @@ class LegacyNbtTest extends CitTestSupport {
         var lines = new NbtList();
         lines.add(NbtString.of("{\"text\":\"Entrance\"}"));
         lines.add(NbtString.of("{\"text\":\"Line 2\"}"));
+        var styled = new NbtCompound();
+        styled.putString("text", "Exit");
+        styled.putString("color", "red");
+        lines.add(styled);
         front.put("messages", lines);
         front.putString("color", "blue");
         front.putBoolean("has_glowing_text", true);
@@ -271,6 +319,8 @@ class LegacyNbtTest extends CitTestSupport {
         sign.set(DataComponentTypes.BLOCK_ENTITY_DATA, NbtComponent.of(block));
         assertTrue(matches("nbt.BlockEntityTag.Text1=Entrance", sign));
         assertTrue(matches("nbt.BlockEntityTag.Text2=raw:pattern:*Line 2*", sign));
+        assertTrue(matches("nbt.BlockEntityTag.Text3=Exit", sign));
+        assertTrue(matches("nbt.BlockEntityTag.Text3=raw:pattern:*\"color\":\"red\"*", sign));
         assertTrue(matches("nbt.BlockEntityTag.Color=blue", sign));
         assertTrue(matches("nbt.BlockEntityTag.GlowingText=1", sign));
         assertFalse(matches("nbt.BlockEntityTag.Text2=Entrance", sign));
@@ -289,7 +339,7 @@ class LegacyNbtTest extends CitTestSupport {
         var hive = new ItemStack(Items.BEEHIVE);
         var entity = new NbtCompound();
         entity.putString("id", "minecraft:bee");
-        hive.set(DataComponentTypes.BEES, List.of(new BeehiveBlockEntity.BeeData(NbtComponent.of(entity), 10, 40)));
+        hive.set(DataComponentTypes.BEES, new BeesComponent(List.of(new BeehiveBlockEntity.BeeData(NbtComponent.of(entity), 10, 40))));
         assertTrue(matches("nbt.BlockEntityTag.Bees.0.EntityData.id=minecraft:bee", hive));
         assertTrue(matches("nbt.BlockEntityTag.Bees.*.TicksInHive=10", hive));
         assertTrue(matches("nbt.BlockEntityTag.bees.*.min_ticks_in_hive=40", hive));
@@ -387,6 +437,25 @@ class LegacyNbtTest extends CitTestSupport {
         assertTrue(matches("nbt.ExtraAttributes=raw:pattern:*Age:-7*", stack));
         assertThrows(CITParsingException.class, () -> matches("nbt.value=range:1--3", stack));
         assertThrows(CITParsingException.class, () -> matches("nbt.value=range:9-1", stack));
+    }
+
+    @Test
+    void testArrayPaths() throws Exception {
+        var stack = new ItemStack(Items.PAPER);
+        var data = new NbtCompound();
+        data.putByteArray("bytes", new byte[]{1, 7});
+        data.putIntArray("ints", new int[]{1, 7});
+        data.putLongArray("longs", new long[]{1L, 7L});
+        stack.set(DataComponentTypes.CUSTOM_DATA, NbtComponent.of(data));
+        for (String key : List.of("bytes", "ints", "longs")) {
+            assertTrue(matches("nbt." + key + ".1=7", stack));
+            assertTrue(matches("nbt." + key + ".count=2", stack));
+            assertTrue(matches("nbt." + key + ".*=range:6-8", stack));
+            assertFalse(matches("nbt." + key + ".2=exists:true", stack));
+            assertFalse(matches("nbt." + key + ".-1=exists:true", stack));
+        }
+        assertTrue(matches("nbt.ints=[I;1,7]", stack));
+        assertFalse(matches("nbt.ints=[I;1,7]extra", stack));
     }
 
     @Test

@@ -1,8 +1,8 @@
 package com.ponuing.mixin;
 
+import com.mojang.serialization.MapCodec;
 import net.minecraft.client.texture.atlas.AtlasLoader;
 import net.minecraft.client.texture.atlas.AtlasSource;
-import net.minecraft.client.texture.atlas.AtlasSourceType;
 import net.minecraft.resource.Resource;
 import net.minecraft.resource.ResourceFinder;
 import net.minecraft.resource.ResourceManager;
@@ -24,7 +24,7 @@ import java.util.Map;
 public class AtlasLoaderMixin {
     @Shadow @Final private List<AtlasSource> sources;
 
-    @Inject(method = "of", at = @At("RETURN"), cancellable = true)
+    @Inject(method = "of", at = @At("RETURN"))
     private static void CITReborn$atlasSource(ResourceManager resourceManager, Identifier id, CallbackInfoReturnable<AtlasLoader> cir) {
         if (CITRebornConfig.INSTANCE.enabled && id.getPath().equals("blocks") && id.getNamespace().equals("minecraft")) {
             ((AtlasLoaderMixin) (Object) cir.getReturnValue()).sources.add(new AtlasSource() {
@@ -42,8 +42,8 @@ public class AtlasLoaderMixin {
                 }
 
                 @Override
-                public AtlasSourceType getType() {
-                    return null;
+                public MapCodec<? extends AtlasSource> getCodec() {
+                    return MapCodec.unit(this);
                 }
             });
         }

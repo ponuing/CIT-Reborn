@@ -17,7 +17,6 @@ import com.ponuing.pack.format.PropertyValue;
 import java.io.FileNotFoundException;
 import java.io.InputStream;
 import java.util.*;
-import java.util.stream.Collectors;
 
 /**
  * Utility parsing methods for packs.

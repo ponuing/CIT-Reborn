@@ -137,6 +137,11 @@ class OptifineRulesTest extends CitTestSupport {
             assertEquals(1f, standard.duration);
             assertEquals(0f, standard.speed);
             assertSame(TypeEnchantment.Blend.getBlend("add"), standard.blend);
+            assertEquals(standard.blend, TypeEnchantment.Blend.getBlend("GL_SRC_ALPHA GL_ONE"));
+            assertEquals(standard.blend, TypeEnchantment.Blend.getBlend("0x0302 1 0 1"));
+            assertNull(TypeEnchantment.Blend.getBlend("replace").function());
+            assertThrows(IllegalArgumentException.class, () -> TypeEnchantment.Blend.getBlend("1 0xDEAD"));
+            assertThrows(IllegalArgumentException.class, () -> TypeEnchantment.Blend.getBlend("GL_ONE GL_SRC_ALPHA_SATURATE"));
             for (String blend : List.of("alpha", "add", "subtract", "multiply", "dodge", "burn", "screen",
                     "overlay", "replace", "GL_SRC_ALPHA\tGL_ONE", "0x0302 1 0 1")) {
                 var rule = PackParser.parseCIT(properties(base +

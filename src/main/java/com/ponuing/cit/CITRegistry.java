@@ -1,7 +1,6 @@
 package com.ponuing.cit;
 
 import net.fabricmc.loader.api.FabricLoader;
-import net.fabricmc.loader.api.entrypoint.EntrypointContainer;
 import net.minecraft.util.Identifier;
 import com.ponuing.api.CITConditionContainer;
 import com.ponuing.api.CITTypeContainer;

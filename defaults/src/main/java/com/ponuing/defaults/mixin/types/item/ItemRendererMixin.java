@@ -6,7 +6,7 @@ import net.minecraft.client.render.item.model.ItemModel;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.item.ItemStack;
-import net.minecraft.item.ModelTransformationMode;
+import net.minecraft.item.ItemDisplayContext;
 import net.minecraft.world.World;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -16,13 +16,12 @@ import com.ponuing.cit.CIT;
 import com.ponuing.cit.CITContext;
 import com.ponuing.defaults.cit.types.TypeItem;
 
-import java.util.Collections;
 import static com.ponuing.defaults.cit.types.TypeItem.CONTAINER;
 
 @Mixin(ItemModelManager.class)
 public class ItemRendererMixin {
-    @Inject(method = "update(Lnet/minecraft/client/render/item/ItemRenderState;Lnet/minecraft/item/ItemStack;Lnet/minecraft/item/ModelTransformationMode;Lnet/minecraft/world/World;Lnet/minecraft/entity/LivingEntity;I)V", at = @At("HEAD"), cancellable = true)
-    private void CITReborn$updateItemModel(ItemRenderState state, ItemStack stack, ModelTransformationMode mode,
+    @Inject(method = "update(Lnet/minecraft/client/render/item/ItemRenderState;Lnet/minecraft/item/ItemStack;Lnet/minecraft/item/ItemDisplayContext;Lnet/minecraft/world/World;Lnet/minecraft/entity/LivingEntity;I)V", at = @At("HEAD"), cancellable = true)
+    private void CITReborn$updateItemModel(ItemRenderState state, ItemStack stack, ItemDisplayContext mode,
                                           World world, LivingEntity entity, int seed, CallbackInfo ci) {
         if (!CONTAINER.active())
             return;
@@ -32,11 +31,10 @@ public class ItemRendererMixin {
         if (cit == null)
             return;
 
-        var citModel = cit.type.getItemModel(context, seed);
-        if (citModel == null)
+        ItemModel itemModel = cit.type.getItemModel();
+        if (itemModel == null)
             return;
 
-        ItemModel itemModel = BasicItemModelInvoker.CITReborn$create(citModel, Collections.emptyList());
         ClientWorld clientWorld = world instanceof ClientWorld cw ? cw : null;
         itemModel.update(state, stack, (ItemModelManager) (Object) this, mode, clientWorld, entity, seed);
         ci.cancel();

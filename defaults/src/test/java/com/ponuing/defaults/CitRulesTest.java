@@ -13,7 +13,6 @@ import net.fabricmc.fabric.impl.client.model.loading.ModelLoadingEventDispatcher
 import net.fabricmc.fabric.impl.client.model.loading.ModelLoadingPluginManager;
 import net.minecraft.client.item.ItemAsset;
 import net.minecraft.client.render.item.ItemRenderState;
-import net.minecraft.client.model.ModelNameSupplier;
 import net.minecraft.client.model.Model;
 import net.minecraft.client.model.ModelPart;
 import net.minecraft.client.render.RenderLayer;
@@ -25,6 +24,7 @@ import net.minecraft.client.render.entity.equipment.EquipmentModel.LayerType;
 import net.minecraft.client.render.entity.model.LoadedEntityModels;
 import net.minecraft.client.render.item.model.BasicItemModel;
 import net.minecraft.client.render.model.*;
+import net.minecraft.client.render.model.json.GeneratedItemModel;
 import net.minecraft.client.render.model.json.JsonUnbakedModel;
 import net.minecraft.client.resource.metadata.AnimationResourceMetadata;
 import net.minecraft.client.texture.*;
@@ -36,13 +36,13 @@ import net.minecraft.component.type.CustomModelDataComponent;
 import net.minecraft.component.type.WrittenBookContentComponent;
 import net.minecraft.component.type.ItemEnchantmentsComponent;
 import net.minecraft.component.type.PotionContentsComponent;
-import net.minecraft.component.type.UnbreakableComponent;
+import net.minecraft.component.type.TooltipDisplayComponent;
 import net.minecraft.potion.Potions;
 import net.minecraft.enchantment.Enchantments;
 import net.minecraft.component.type.LoreComponent;
 import net.minecraft.component.type.NbtComponent;
 import net.minecraft.item.ItemStack;
-import net.minecraft.item.ModelTransformationMode;
+import net.minecraft.item.ItemDisplayContext;
 import net.minecraft.item.Items;
 import net.minecraft.item.equipment.EquipmentAsset;
 import net.minecraft.item.equipment.EquipmentAssetKeys;
@@ -54,6 +54,7 @@ import net.minecraft.resource.*;
 import net.minecraft.resource.metadata.ResourceMetadata;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.Unit;
 import net.minecraft.util.profiler.Profilers;
 import org.junit.jupiter.api.Test;
 
@@ -62,6 +63,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -114,7 +116,11 @@ class CitRulesTest extends CitTestSupport {
             var stack = new ItemStack(Items.LEATHER_LEGGINGS);
             assertFalse(armor.test(new CITContext(stack, null, null)));
             for (boolean tooltip : List.of(true, false)) {
-                stack.set(DataComponentTypes.DYED_COLOR, new DyedColorComponent(0x334cb2, tooltip));
+                stack.set(DataComponentTypes.DYED_COLOR, new DyedColorComponent(0x334cb2));
+                stack.set(DataComponentTypes.TOOLTIP_DISPLAY, TooltipDisplayComponent.DEFAULT.with(DataComponentTypes.DYED_COLOR, !tooltip));
+                assertTrue(matches("components.dyed_color=#334cb2", stack));
+                assertEquals(tooltip, matches("components.dyed_color.show_in_tooltip=true", stack));
+                assertEquals(!tooltip, matches("nbt.HideFlags=64", stack));
                 assertTrue(armor.test(new CITContext(stack, null, null)));
                 assertTrue(matches("component.minecraft\\:dyed_color.rgb=0x334CB2", stack));
                 assertTrue(matches("nbt.display.color=#334cb2", stack));
@@ -153,7 +159,7 @@ class CitRulesTest extends CitTestSupport {
         tool.setDamage(4);
         assertTrue(matches("damaged=1", tool));
         assertTrue(matches("unbreakable=0", tool));
-        tool.set(DataComponentTypes.UNBREAKABLE, new UnbreakableComponent(true));
+        tool.set(DataComponentTypes.UNBREAKABLE, Unit.INSTANCE);
         assertTrue(matches("unbreakable=true", tool));
         var potion = new ItemStack(Items.POTION);
         potion.set(DataComponentTypes.POTION_CONTENTS, new PotionContentsComponent(Potions.HEALING));
@@ -301,7 +307,8 @@ class CitRulesTest extends CitTestSupport {
 
     @Test
     void testRendererMixins() throws Exception {
-        for (Class<?> target : List.of(EquipmentRenderer.class, BasicItemModel.class, net.minecraft.client.render.item.model.SpecialItemModel.class,
+        for (Class<?> target : List.of(EquipmentRenderer.class, BasicItemModel.Unbaked.class,
+                net.minecraft.client.render.item.model.SpecialItemModel.Unbaked.class,
                 net.minecraft.client.item.ItemModelManager.class, net.minecraft.client.render.item.ItemRenderer.class,
                 net.minecraft.client.render.entity.feature.ElytraFeatureRenderer.class, BakedModelManager.class,
                 ReloadableResourceManagerImpl.class, DirectoryResourcePack.class, net.minecraft.client.gui.screen.ChatScreen.class,
@@ -344,7 +351,7 @@ class CitRulesTest extends CitTestSupport {
                 var model = new Model(new ModelPart(List.of(), Map.of()), RenderLayer::getArmorCutoutNoCull) {};
                 var plain = new ItemStack(Items.LEATHER_LEGGINGS);
                 var blue = plain.copy();
-                blue.set(DataComponentTypes.DYED_COLOR, new DyedColorComponent(0x334cb2, false));
+                blue.set(DataComponentTypes.DYED_COLOR, new DyedColorComponent(0x334cb2));
                 List<RenderLayer> draws = new ArrayList<>();
                 for (var stack : List.of(plain, blue, plain, blue))
                     renderer.render(layerType, EquipmentAssetKeys.LEATHER, model, stack, new MatrixStack(),
@@ -459,24 +466,75 @@ class CitRulesTest extends CitTestSupport {
                          "elements":[{"from":[0,0,0],"to":[16,16,16],"faces":{"south":{"texture":"#missing"}}}]}
                         """.formatted(folder.equals("multiple") ? ",\"layer1\":\"./other\"" : ""));
             }
-            var dispatcher = new ModelLoadingEventDispatcher(ModelLoadingPluginManager.preparePlugins(manager, Runnable::run).join());
-            ModelLoadingEventDispatcher.CURRENT.set(dispatcher);
-            var collector = new ReferencedModelsCollector(Map.of(Identifier.ofVanilla("item/generated"),
-                    JsonUnbakedModel.deserialize(new StringReader("{\"parent\":\"builtin/generated\"}"))), MissingModel.create());
-            collector.addGenerated();
-            collector.resolveAll();
-            var models = collector.getResolvedModels();
+            var models = collect(manager, Map.of()).collectModels();
             var one = models.get(Identifier.of("citreborn", "minecraft/optifine/cit/single/book.properties/base"));
-            var single = UnbakedModel.buildTextures(one, () -> "single");
+            var single = one.getTextures();
             assertEquals(Identifier.ofVanilla("optifine/cit/single/notes"), single.get("layer0").getTextureId());
             assertEquals(single.get("layer0"), single.get("particle"));
             var many = models.get(Identifier.of("citreborn", "minecraft/optifine/cit/multiple/book.properties/base"));
-            var ambiguous = UnbakedModel.buildTextures(many, () -> "multiple");
+            var ambiguous = many.getTextures();
             assertEquals(Identifier.ofVanilla("./note"), ambiguous.get("layer0").getTextureId());
             var oneFace = models.get(Identifier.of("citreborn", "minecraft/optifine/cit/single/faces.properties/base"));
             var manyFaces = models.get(Identifier.of("citreborn", "minecraft/optifine/cit/multiple/faces.properties/base"));
-            assertEquals(single.get("layer0"), UnbakedModel.buildTextures(oneFace, () -> "one").get("missing"));
-            assertNull(UnbakedModel.buildTextures(manyFaces, () -> "many").get("missing"));
+            assertEquals(single.get("layer0"), oneFace.getTextures().get("missing"));
+            assertNull(manyFaces.getTextures().get("missing"));
+        } finally {
+            ModelLoadingEventDispatcher.CURRENT.remove();
+            ActiveCITs.load(ResourceManager.Empty.INSTANCE, Profilers.get());
+        }
+    }
+
+    private ReferencedModelsCollector collect(ResourceManager manager, Map<Identifier, UnbakedModel> extra) throws Exception {
+        var plugins = ModelLoadingPluginManager.preparePlugins(manager, Runnable::run).join();
+        var dispatcher = new ModelLoadingEventDispatcher(plugins);
+        ModelLoadingEventDispatcher.CURRENT.set(dispatcher);
+        Map<Identifier, UnbakedModel> vanilla = new HashMap<>(extra);
+        vanilla.put(Identifier.ofVanilla("item/generated"),
+                JsonUnbakedModel.deserialize(new StringReader("{\"parent\":\"builtin/generated\"}")));
+        var collector = new ReferencedModelsCollector(TypeItem.CONTAINER.withModels(vanilla), MissingModel.create());
+        collector.addSpecialModel(GeneratedItemModel.GENERATED, new GeneratedItemModel());
+        dispatcher.getExtraModels().values().forEach(collector::resolve);
+        return collector;
+    }
+
+    @Test
+    void testEggLayers() throws Exception {
+        try (var manager = resources("shell.png", "spots.png")) {
+            var dir = pack.resolve("assets/minecraft/optifine/cit");
+            Files.writeString(dir.resolve("overlay.properties"), """
+                    items=cow_spawn_egg zombie_spawn_egg
+                    texture.spawn_egg_overlay=spots
+                    """);
+            Files.writeString(dir.resolve("both.properties"), """
+                    items=cow_spawn_egg
+                    texture.spawn_egg=shell
+                    texture.spawn_egg_overlay=spots
+                    """);
+            Files.writeString(dir.resolve("custom.properties"), "items=cow_spawn_egg\nmodel=./old");
+            Files.writeString(dir.resolve("old.json"), """
+                    {"parent":"minecraft:item/template_spawn_egg","textures":{"layer0":"./shell","layer1":"./spots"}}
+                    """);
+            var vanilla = Files.createDirectories(pack.resolve("assets/minecraft/models/item"));
+            for (String egg : List.of("cow_spawn_egg", "zombie_spawn_egg"))
+                Files.writeString(vanilla.resolve(egg + ".json"), """
+                        {"parent":"minecraft:item/generated","textures":{"layer0":"minecraft:item/%s"}}
+                        """.formatted(egg));
+
+            var models = collect(manager, Map.of()).collectModels();
+            String prefix = "minecraft/optifine/cit/";
+            var spots = Identifier.ofVanilla("optifine/cit/spots");
+            for (String egg : List.of("cow_spawn_egg", "zombie_spawn_egg")) {
+                var id = Identifier.of("citreborn", prefix + "overlay.properties/variant/minecraft/item/" + egg);
+                var layers = models.get(id).getTextures();
+                assertEquals(Identifier.ofVanilla("item/" + egg), layers.get("layer0").getTextureId());
+                assertEquals(spots, layers.get("layer1").getTextureId());
+            }
+            for (String id : List.of("both.properties/variant/minecraft/item/cow_spawn_egg", "custom.properties/base")) {
+                var model = models.get(Identifier.of("citreborn", prefix + id));
+                assertEquals(Identifier.ofVanilla("optifine/cit/shell"), model.getTextures().get("layer0").getTextureId());
+                assertEquals(spots, model.getTextures().get("layer1").getTextureId());
+                assertEquals(Identifier.ofVanilla("item/generated"), model.getModel().parent());
+            }
         } finally {
             ModelLoadingEventDispatcher.CURRENT.remove();
             ActiveCITs.load(ResourceManager.Empty.INSTANCE, Profilers.get());
@@ -506,57 +564,51 @@ class CitRulesTest extends CitTestSupport {
                     {"parent":"item/generated","textures":{"layer1":"./drawn"}}
                     """);
             try {
-                var dispatcher = new ModelLoadingEventDispatcher(ModelLoadingPluginManager.preparePlugins(manager, Runnable::run).join());
-                ModelLoadingEventDispatcher.CURRENT.set(dispatcher);
-                var missing = MissingModel.create();
                 var drawnId = Identifier.ofVanilla("item/bow_pulling_0");
-                var collector = new ReferencedModelsCollector(Map.of(
-                        Identifier.ofVanilla("item/generated"),
-                        JsonUnbakedModel.deserialize(new StringReader("{\"parent\":\"builtin/generated\"}")),
-                        drawnId, JsonUnbakedModel.deserialize(new StringReader("""
-                                {"parent":"item/generated","textures":{"layer0":"item/bow_pulling_0"}}
-                                """))), missing);
+                var collector = collect(manager, Map.of(drawnId, JsonUnbakedModel.deserialize(new StringReader("""
+                        {"parent":"item/generated","textures":{"layer0":"item/bow_pulling_0"}}
+                        """))));
                 var vanillaDrawn = new BasicItemModel.Unbaked(drawnId, List.of());
-                collector.add(vanillaDrawn);
-                collector.addGenerated();
-                collector.resolveAll();
-                var models = collector.getResolvedModels();
+                collector.resolve(vanillaDrawn);
+                var models = collector.collectModels();
                 var custom = models.get(Identifier.of("citreborn", "minecraft/optifine/cit/custom.properties/base"));
                 assertNotNull(custom);
-                var layers = UnbakedModel.buildTextures(custom, () -> "custom");
+                var layers = custom.getTextures();
                 assertEquals(Identifier.ofVanilla("optifine/cit/other"), layers.get("layer0").getTextureId());
                 assertEquals(layers.get("layer0"), layers.get("alias"));
                 assertEquals(Identifier.ofVanilla("optifine/cit/drawn"), layers.get("layer1").getTextureId());
 
                 var itemId = Identifier.ofVanilla("bow");
                 var baker = new ModelBaker(LoadedEntityModels.EMPTY, Map.of(),
-                        Map.of(itemId, new ItemAsset(vanillaDrawn, ItemAsset.Properties.DEFAULT)), models, missing);
+                        Map.of(itemId, new ItemAsset(vanillaDrawn, ItemAsset.Properties.DEFAULT)), models, collector.getMissingModel());
                 try (var image = new SpriteContents(Identifier.ofVanilla("test"), new SpriteDimensions(1, 1),
                         new NativeImage(1, 1, true), ResourceMetadata.NONE)) {
                     Identifier atlas = Identifier.ofVanilla("test_atlas");
                     Sprite sprite = new Sprite(atlas, image, 1, 1, 0, 0) {};
                     Sprite replacement = new Sprite(atlas, image, 1, 1, 0, 0) {};
-                    var baked = baker.bake(new ModelBaker.ErrorCollectingSpriteGetter() {
-                        public Sprite get(ModelNameSupplier name, SpriteIdentifier id) {
+                    var baked = baker.bake(new ErrorCollectingSpriteGetter() {
+                        public Sprite get(SpriteIdentifier id, SimpleModel name) {
                             return id.getTextureId().getPath().equals("optifine/cit/drawn") ? replacement : sprite;
                         }
-                        public Sprite getMissing(ModelNameSupplier name, String id) { return sprite; }
-                    });
+                        public Sprite getMissing(String id, SimpleModel name) { return sprite; }
+                    }, Runnable::run).join();
                     var context = new CITContext(new ItemStack(Items.BOW), null, null);
                     TypeItem bow = TypeItem.CONTAINER.getCIT(context, 0).type;
-                    assertNotNull(bow.bakedModel);
-                    BakedModel drawn = bow.selectVariant(Identifier.ofVanilla("item/bow_pulling_0"), null);
+                    var base = bow.selectVariant(Identifier.ofVanilla("item/bow"), List.of(), null);
+                    var drawn = bow.selectVariant(drawnId, List.of(), null);
+                    assertNotNull(base);
                     assertNotNull(drawn);
-                    assertNotSame(bow.bakedModel, drawn);
-                    assertSame(bow.bakedModel, bow.selectVariant(Identifier.ofVanilla("item/bow"), null));
+                    assertNotSame(base, drawn);
+                    assertSame(base, bow.selectVariant(Identifier.ofVanilla("item/bow_pulling_1"), List.of(), null));
+                    assertNull(bow.getItemModel());
                     ItemRenderState state = new ItemRenderState();
                     baked.itemStackModels().get(itemId).update(state, context.stack, null,
-                            ModelTransformationMode.GUI, null, null, 0);
+                            ItemDisplayContext.GUI, null, null, 0);
                     assertSame(replacement, state.getParticleSprite(net.minecraft.util.math.random.Random.create()));
                     var ingot = new CITContext(new ItemStack(Items.NETHERITE_INGOT), null, null);
                     var selected = TypeItem.CONTAINER.getCIT(ingot, 0);
                     assertEquals(Identifier.ofVanilla("optifine/cit/custom.properties"), selected.propertiesIdentifier);
-                    assertNotNull(selected.type.getItemModel(ingot, 0));
+                    assertNotNull(selected.type.getItemModel());
                 }
             } finally {
                 ModelLoadingEventDispatcher.CURRENT.remove();

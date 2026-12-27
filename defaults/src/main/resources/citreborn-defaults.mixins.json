@@ -15,10 +15,9 @@
     "types.enchantment.ItemStackMixin",
     "types.enchantment.MinecraftClientMixin",
     "types.enchantment.RenderPhaseAccessor",
-    "types.item.BasicItemModelMixin",
-    "types.item.BasicItemModelInvoker",
+    "types.item.BakedModelManagerMixin",
+    "types.item.ItemVariantMixin",
     "types.item.ItemRendererMixin",
-    "types.item.SpecialItemModelMixin",
     "types.item.ItemStackMixin"
   ],
   "injectors": {

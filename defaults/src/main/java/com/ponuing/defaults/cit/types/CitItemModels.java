@@ -9,12 +9,16 @@ import com.ponuing.cit.CITType;
 import com.ponuing.defaults.cit.conditions.ConditionItems;
 import com.ponuing.defaults.common.RebornItemModelIdentifier;
 import com.ponuing.pack.PackParser;
+import net.fabricmc.fabric.api.client.model.loading.v1.ExtraModelKey;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
-import net.minecraft.client.render.model.BakedModel;
+import net.fabricmc.fabric.api.client.model.loading.v1.SimpleUnbakedExtraModel;
+import net.minecraft.client.render.model.ModelRotation;
+import net.minecraft.client.render.model.ModelSettings;
 import net.minecraft.client.render.model.UnbakedModel;
 import net.minecraft.client.render.model.json.JsonUnbakedModel;
 import net.minecraft.item.Item;
 import net.minecraft.item.Items;
+import net.minecraft.item.SpawnEggItem;
 import net.minecraft.registry.Registries;
 import net.minecraft.resource.ResourceManager;
 import net.minecraft.util.Identifier;
@@ -30,7 +34,6 @@ final class CitItemModels {
 
     private final ResourceManager resources;
     private final Map<Identifier, Entry> entries = new LinkedHashMap<>();
-    private final Set<Identifier> variants = new HashSet<>();
     private final Deque<Identifier> parentPaths = new ArrayDeque<>();
     private final Map<Identifier, UnbakedModel> parents = new HashMap<>();
     final Map<Identifier, Identifier> extraSprites = new LinkedHashMap<>();
@@ -54,22 +57,18 @@ final class CitItemModels {
         }
     }
 
-    void register(ModelLoadingPlugin.Context context, Map<BakedModel, Identifier> vanillaVariants) {
-        context.addModels(entries.keySet());
-        context.modifyModelOnLoad().register((original, load) -> {
-            Entry entry = entries.get(load.id());
-            if (entry != null)
-                return entry.model;
-            return parents.getOrDefault(load.id(), original);
+    Map<Identifier, UnbakedModel> register(ModelLoadingPlugin.Context context) {
+        Map<Identifier, UnbakedModel> models = new HashMap<>(parents);
+        entries.forEach((id, entry) -> {
+            models.put(id, entry.model);
+            context.addModel(ExtraModelKey.create(id::toString), new SimpleUnbakedExtraModel<>(id, (model, baker) -> {
+                var textures = model.getTextures();
+                var quads = model.bakeGeometry(textures, baker, ModelRotation.X0_Y0).getAllQuads();
+                var settings = ModelSettings.resolveSettings(baker, model, textures);
+                return entry.owner.link(entry.variant, new CitItemModel(quads, settings));
+            }));
         });
-        context.modifyModelAfterBake().register((model, bake) -> {
-            Entry entry = entries.get(bake.id());
-            if (entry != null)
-                entry.owner.link(entry.variant, model);
-            else if (variants.contains(bake.id()))
-                vanillaVariants.put(model, bake.id());
-            return model;
-        });
+        return models;
     }
 
     void add(CIT<TypeItem> cit, Map<Identifier, Identifier> models, Map<String, Identifier> textures) throws IOException {
@@ -95,17 +94,18 @@ final class CitItemModels {
 
         // A texture key can name a layer of the base model or a separate vanilla model.
         Item item = cit.type.getReferenceItem();
-        if (isBottle(item) && textures.keySet().stream().anyMatch(Objects::nonNull)) {
+        boolean egg = item instanceof SpawnEggItem;
+        if ((isBottle(item) || egg) && textures.keySet().stream().anyMatch(Objects::nonNull)) {
             for (var condition : cit.conditions)
                 if (condition instanceof ConditionItems targets)
                     for (Item target : targets.items) {
-                        if (!isBottle(target))
+                        if (egg ? !(target instanceof SpawnEggItem) : !isBottle(target))
                             continue;
                         Identifier id = Registries.ITEM.getId(target).withPrefixedPath("item/");
                         var overrides = new HashMap<>(textures);
-                        var bottle = textured(id, overrides);
+                        var model = textured(id, overrides);
                         if (!models.containsKey(id) && (overrides.size() < textures.size() || textures.containsKey(null)))
-                            put(cit, id, bottle);
+                            put(cit, id, model);
                     }
             return;
         }
@@ -151,7 +151,7 @@ final class CitItemModels {
                 cit.propertiesIdentifier.getPath() + "/" + suffix);
         entries.put(id, new Entry(cit.type, variant, model));
         if (variant != null)
-            variants.add(variant);
+            cit.type.hasVariants = true;
     }
 
     private JsonObject read(Identifier path) throws IOException {
@@ -171,7 +171,19 @@ final class CitItemModels {
             // A full replacement needs no vanilla overlays.
             json.remove("textures");
         }
+        if (model.getPath().endsWith("_spawn_egg"))
+            eggLayers(json, overrides);
         return deserialize(json, path, overrides);
+    }
+
+    // Keep the mob sprite for overlay-only rules.
+    private static void eggLayers(JsonObject json, Map<String, Identifier> overrides) {
+        var layers = json.has("textures") ? json.getAsJsonObject("textures") : new JsonObject();
+        if (overrides.containsKey("spawn_egg"))
+            layers.addProperty("layer0", "item/spawn_egg");
+        if (overrides.containsKey("spawn_egg_overlay") || overrides.containsKey("layer1"))
+            layers.addProperty("layer1", "item/spawn_egg_overlay");
+        json.add("textures", layers);
     }
 
     private UnbakedModel deserialize(JsonObject json, Identifier path, Map<String, Identifier> overrides) {
@@ -188,6 +200,9 @@ final class CitItemModels {
                     if (RebornItemModelIdentifier.marked(id))
                         parentPaths.addLast(resolved);
                     json.addProperty("parent", id.toString());
+                } else if (parent.equals("item/template_spawn_egg") || parent.equals("minecraft:item/template_spawn_egg")) {
+                    json.addProperty("parent", "minecraft:item/generated");
+                    eggLayers(json, overrides);
                 }
             }
         }

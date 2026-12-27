@@ -5,7 +5,7 @@ import net.minecraft.enchantment.Enchantment;
 import net.minecraft.enchantment.EnchantmentHelper;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.item.ItemStack;
-import net.minecraft.item.ModelTransformationMode;
+import net.minecraft.item.ItemDisplayContext;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.entry.RegistryEntry;
@@ -51,7 +51,7 @@ public class CITContext {
         this(stack, world, entity, null);
     }
 
-    public CITContext(ItemStack stack, World world, LivingEntity entity, ModelTransformationMode mode) {
+    public CITContext(ItemStack stack, World world, LivingEntity entity, ItemDisplayContext mode) {
         this.stack = stack;
         MinecraftClient client = world == null ? MinecraftClient.getInstance() : null;
         this.world = client == null ? world : client.world;

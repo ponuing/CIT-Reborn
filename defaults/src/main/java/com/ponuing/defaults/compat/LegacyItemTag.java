@@ -1,6 +1,7 @@
 package com.ponuing.defaults.compat;
 
 import com.ponuing.cit.CITContext;
+import net.minecraft.component.ComponentType;
 import net.minecraft.component.type.AttributeModifierSlot;
 import net.minecraft.component.type.FireworkExplosionComponent;
 import net.minecraft.component.type.ItemEnchantmentsComponent;
@@ -13,11 +14,14 @@ import net.minecraft.predicate.StatePredicate;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.text.Text;
+import net.minecraft.text.TextCodecs;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.Uuids;
 import net.minecraft.world.World;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.StringJoiner;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -32,7 +36,17 @@ public final class LegacyItemTag {
     private static final Map<String, String> BANNER_CODES = BannerPatternFormatFix.OLD_TO_NEW_PATTERNS.entrySet()
             .stream().collect(Collectors.toUnmodifiableMap(Map.Entry::getValue, Map.Entry::getKey));
 
+    // Legacy hide_additional_tooltip components.
+    private static final Set<ComponentType<?>> EXTRA_TOOLTIP = Set.of(BANNER_PATTERNS, BEES,
+            BLOCK_ENTITY_DATA, BLOCK_STATE, BUNDLE_CONTENTS, CHARGED_PROJECTILES, CONTAINER, CONTAINER_LOOT,
+            FIREWORK_EXPLOSION, FIREWORKS, INSTRUMENT, MAP_ID, PAINTING_VARIANT, POT_DECORATIONS,
+            POTION_CONTENTS, TROPICAL_FISH_PATTERN, WRITTEN_BOOK_CONTENT);
+
     private LegacyItemTag() { }
+
+    public static boolean hidesAdditionalTooltip(Set<ComponentType<?>> hidden) {
+        return hidden.stream().anyMatch(EXTRA_TOOLTIP::contains);
+    }
 
     public static NbtCompound get(CITContext context, boolean raw) {
         return context.nbt(raw ? RAW : PLAIN);
@@ -84,7 +98,7 @@ public final class LegacyItemTag {
         }
         var instrument = stack.get(INSTRUMENT);
         if (instrument != null)
-            instrument.getKey().ifPresent(key -> tag.putString("instrument", key.getValue().toString()));
+            instrument.instrument().getKey().ifPresent(key -> tag.putString("instrument", key.getValue().toString()));
         var recipes = stack.get(RECIPES);
         if (recipes != null) {
             var list = new NbtList();
@@ -111,7 +125,7 @@ public final class LegacyItemTag {
     }
 
     private static void display(NbtCompound tag, ItemStack stack, World world, boolean raw) {
-        NbtCompound display = tag.getCompound("display");
+        NbtCompound display = tag.getCompoundOrEmpty("display");
         var name = customName(stack);
         if (name != null)
             display.put("Name", text(name, world, raw));
@@ -307,17 +321,19 @@ public final class LegacyItemTag {
             }
             tag.put("AttributeModifiers", modifiers);
         }
+        var tooltip = stack.get(TOOLTIP_DISPLAY);
+        if (tooltip == null)
+            return;
+        var hidden = tooltip.hiddenComponents();
         int flags = 0;
-        var enchantments = stack.get(ENCHANTMENTS);
-        var stored = stack.get(STORED_ENCHANTMENTS);
-        if (enchantments != null && enchantments.equals(enchantments.withShowInTooltip(false))) flags |= 1;
-        if (attributes != null && !attributes.showInTooltip()) flags |= 2;
-        if (stack.get(UNBREAKABLE) != null && !stack.get(UNBREAKABLE).showInTooltip()) flags |= 4;
-        if (stack.get(CAN_BREAK) != null && !stack.get(CAN_BREAK).showInTooltip()) flags |= 8;
-        if (stack.get(CAN_PLACE_ON) != null && !stack.get(CAN_PLACE_ON).showInTooltip()) flags |= 16;
-        if (stack.contains(HIDE_ADDITIONAL_TOOLTIP) || stored != null && stored.equals(stored.withShowInTooltip(false))) flags |= 32;
-        if (stack.get(DYED_COLOR) != null && !stack.get(DYED_COLOR).showInTooltip()) flags |= 64;
-        if (trim != null && !trim.showInTooltip()) flags |= 128;
+        if (hidden.contains(ENCHANTMENTS)) flags |= 1;
+        if (hidden.contains(ATTRIBUTE_MODIFIERS)) flags |= 2;
+        if (hidden.contains(UNBREAKABLE)) flags |= 4;
+        if (hidden.contains(CAN_BREAK)) flags |= 8;
+        if (hidden.contains(CAN_PLACE_ON)) flags |= 16;
+        if (hidden.contains(STORED_ENCHANTMENTS) || hidesAdditionalTooltip(hidden)) flags |= 32;
+        if (hidden.contains(DYED_COLOR)) flags |= 64;
+        if (hidden.contains(TRIM)) flags |= 128;
         if (flags != 0)
             tag.putInt("HideFlags", flags);
     }
@@ -328,7 +344,7 @@ public final class LegacyItemTag {
             return;
         var owner = new NbtCompound();
         profile.name().ifPresent(name -> owner.putString("Name", name));
-        profile.id().ifPresent(id -> owner.putUuid("Id", id));
+        profile.id().ifPresent(id -> owner.putIntArray("Id", Uuids.toIntArray(id)));
         var properties = new NbtCompound();
         profile.properties().asMap().forEach((name, values) -> {
             var list = new NbtList();
@@ -360,7 +376,7 @@ public final class LegacyItemTag {
         if (entity != null)
             tag.put("EntityTag", entity.copyNbt());
         if (stack.getItem() instanceof SpawnEggItem) {
-            var data = tag.getCompound("EntityTag");
+            var data = tag.getCompoundOrEmpty("EntityTag");
             Identifier type = LegacySpawnEggs.type(stack.getItem());
             if (type != null && !data.contains("id")) {
                 data.putString("id", type.toString());
@@ -377,29 +393,26 @@ public final class LegacyItemTag {
             tag.put("BlockStateTag", block);
         }
         var data = stack.get(BLOCK_ENTITY_DATA);
-        var block = tag.getCompound("BlockEntityTag");
+        var block = tag.getCompoundOrEmpty("BlockEntityTag");
         if (data != null)
             block.copyFrom(data.copyNbt());
-        if (block.contains("front_text", NbtElement.COMPOUND_TYPE)) {
-            var front = block.getCompound("front_text");
-            signLines(block, front, "messages", "Text");
-            signLines(block, front, "filtered_messages", "FilteredText");
-            if (front.contains("color"))
-                block.putString("Color", front.getString("color"));
-            if (front.contains("has_glowing_text"))
-                block.putBoolean("GlowingText", front.getBoolean("has_glowing_text"));
+        if (block.get("front_text") instanceof NbtCompound front) {
+            signLines(block, front, "messages", "Text", world, raw);
+            signLines(block, front, "filtered_messages", "FilteredText", world, raw);
+            front.getString("color").ifPresent(color -> block.putString("Color", color));
+            front.getBoolean("has_glowing_text").ifPresent(glowing -> block.putBoolean("GlowingText", glowing));
         }
         var bees = stack.get(BEES);
-        if (bees != null && !bees.isEmpty()) {
+        if (bees != null && !bees.bees().isEmpty()) {
             var records = new NbtList();
             var oldRecords = new NbtList();
-            for (var bee : bees) {
+            for (var bee : bees.bees()) {
                 var record = new NbtCompound();
                 var old = new NbtCompound();
                 record.put("entity_data", bee.entityData().copyNbt());
                 record.putInt("ticks_in_hive", bee.ticksInHive());
                 record.putInt("min_ticks_in_hive", bee.minTicksInHive());
-                old.put("EntityData", record.getCompound("entity_data"));
+                old.put("EntityData", record.get("entity_data"));
                 old.putInt("TicksInHive", bee.ticksInHive());
                 old.putInt("MinOccupationTicks", bee.minTicksInHive());
                 records.add(record);
@@ -416,7 +429,7 @@ public final class LegacyItemTag {
         }
         var base = stack.get(BASE_COLOR);
         if (base != null)
-            block.putInt("Base", base.getId());
+            block.putInt("Base", base.getIndex());
         var banner = stack.get(BANNER_PATTERNS);
         if (banner != null && !banner.layers().isEmpty()) {
             var patterns = new NbtList();
@@ -425,7 +438,7 @@ public final class LegacyItemTag {
                     var pattern = new NbtCompound();
                     String id = key.getValue().toString();
                     pattern.putString("Pattern", BANNER_CODES.getOrDefault(id, id));
-                    pattern.putInt("Color", layer.color().getId());
+                    pattern.putInt("Color", layer.color().getIndex());
                     patterns.add(pattern);
                 });
             }
@@ -434,7 +447,7 @@ public final class LegacyItemTag {
         }
         var sherds = stack.get(POT_DECORATIONS);
         if (sherds != null)
-            sherds.toNbt(block);
+            block.put("sherds", net.minecraft.block.entity.Sherds.CODEC, sherds);
         var sound = stack.get(NOTE_BLOCK_SOUND);
         if (sound != null)
             block.putString("note_block_sound", sound.toString());
@@ -447,10 +460,18 @@ public final class LegacyItemTag {
             tag.put("BlockEntityTag", block);
     }
 
-    private static void signLines(NbtCompound block, NbtCompound front, String key, String prefix) {
-        var messages = front.getList(key, NbtElement.STRING_TYPE);
-        for (int i = 0; i < Math.min(4, messages.size()); i++)
-            block.putString(prefix + (i + 1), messages.getString(i));
+    private static void signLines(NbtCompound block, NbtCompound front, String key, String prefix, World world, boolean raw) {
+        var messages = front.getListOrEmpty(key);
+        for (int i = 0; i < Math.min(4, messages.size()); i++) {
+            var line = messages.get(i);
+            String name = prefix + (i + 1);
+            if (line instanceof NbtString) {
+                block.put(name, line);
+            } else {
+                var ops = world == null ? NbtOps.INSTANCE : world.getRegistryManager().getOps(NbtOps.INSTANCE);
+                TextCodecs.CODEC.parse(ops, line).result().ifPresent(value -> block.put(name, text(value, world, raw)));
+            }
+        }
     }
 
     private static void predicates(NbtCompound tag, String name, BlockPredicatesChecker checker) {
@@ -467,8 +488,7 @@ public final class LegacyItemTag {
                     .ifPresent(value -> {
                         if (value instanceof NbtCompound properties)
                             for (String key : properties.getKeys())
-                                if (properties.contains(key, NbtElement.STRING_TYPE))
-                                    state.add(key + "=" + properties.getString(key));
+                                properties.getString(key).ifPresent(text -> state.add(key + "=" + text));
                     });
             String suffix = state + predicate.nbt().map(nbt -> nbt.nbt().toString()).orElse("");
             if (blocks.getTagKey().isPresent()) {

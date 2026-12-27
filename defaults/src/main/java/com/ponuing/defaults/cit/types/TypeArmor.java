@@ -2,7 +2,8 @@ package com.ponuing.defaults.cit.types;
 
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.LivingEntity;
-import net.minecraft.item.ArmorItem;
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.item.Items;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.resource.ResourceManager;
@@ -28,20 +29,28 @@ public class TypeArmor extends CITType {
         return Set.of(PropertyKey.of("texture"));
     }
 
+    private static boolean isArmor(Item item) {
+        if (item == null || item == Items.ELYTRA)
+            return false;
+        var equipment = item.getComponents().get(DataComponentTypes.EQUIPPABLE);
+        return equipment != null && equipment.slot().getType() == EquipmentSlot.Type.HUMANOID_ARMOR
+                && equipment.assetId().isPresent();
+    }
+
     @Override
     public void load(List<CITCondition> conditions, PropertyGroup properties, ResourceManager resourceManager) throws CITParsingException {
         boolean itemsConditionPresent = false;
         for (CITCondition condition : conditions)
             if (condition instanceof ConditionItems conditionItems)
                 for (Item item : conditionItems.items)
-                    if (item instanceof ArmorItem)
+                    if (isArmor(item))
                         itemsConditionPresent = true;
                     else
                         throw new CITParsingException("This type only accepts armor items for the items condition", properties, -1);
 
         if (!itemsConditionPresent) {
             Item item = ConditionItems.resolveItem(Identifier.tryParse(properties.stripName()));
-            if (!(item instanceof ArmorItem))
+            if (!isArmor(item))
                 throw new CITParsingException("Not targeting any item type", properties, -1);
             conditions.add(new ConditionItems(item));
         }
@@ -67,7 +76,7 @@ public class TypeArmor extends CITType {
         public final List<BiFunction<LivingEntity, EquipmentSlot, ItemStack>> getItemInSlotCompatRedirects = new ArrayList<>();
 
         public Set<CIT<TypeArmor>> loaded = new HashSet<>();
-        public Map<ArmorItem, Set<CIT<TypeArmor>>> loadedTyped = new IdentityHashMap<>();
+        public Map<Item, Set<CIT<TypeArmor>>> loadedTyped = new IdentityHashMap<>();
 
         @Override
         public void load(List<CIT<TypeArmor>> parsedCITs) {
@@ -76,8 +85,7 @@ public class TypeArmor extends CITType {
                 for (CITCondition condition : cit.conditions)
                     if (condition instanceof ConditionItems items)
                         for (Item item : items.items)
-                            if (item instanceof ArmorItem armorItem)
-                                loadedTyped.computeIfAbsent(armorItem, i -> new LinkedHashSet<>()).add(cit);
+                            loadedTyped.computeIfAbsent(item, i -> new LinkedHashSet<>()).add(cit);
         }
 
         @Override
@@ -91,9 +99,6 @@ public class TypeArmor extends CITType {
         }
 
         public CIT<TypeArmor> getRealTimeCIT(CITContext context) {
-            if (!(context.stack.getItem() instanceof ArmorItem))
-                return null;
-
             Set<CIT<TypeArmor>> loadedForItemType = loadedTyped.get(context.stack.getItem());
             if (loadedForItemType != null)
                 for (CIT<TypeArmor> cit : loadedForItemType)

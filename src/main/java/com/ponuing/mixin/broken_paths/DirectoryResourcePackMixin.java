@@ -16,7 +16,7 @@ import java.util.List;
 public class DirectoryResourcePackMixin {
     @ModifyExpressionValue(
             method = "open(Lnet/minecraft/util/Identifier;Ljava/nio/file/Path;)Lnet/minecraft/resource/InputSupplier;",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/util/PathUtil;split(Ljava/lang/String;)Lcom/mojang/serialization/DataResult;"))
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/util/path/PathUtil;split(Ljava/lang/String;)Lcom/mojang/serialization/DataResult;"))
     private static DataResult<List<String>> CITReborn$legacyNames(DataResult<List<String>> original, Identifier id, Path root) {
         if (original.isSuccess())
             return original;
